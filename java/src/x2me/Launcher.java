@@ -100,6 +100,12 @@ public final class Launcher {
 				}
 				display.dispatchKeyEvent(type, code);
 			}
+			while ((packed = Native.pollPointerEvent()) != 0) {
+				int type = (packed >>> 24) & 0xFF;
+				int x = packed & 0xFFF;
+				int y = (packed >>> 12) & 0xFFF;
+				display.dispatchPointerEvent(type, x, y);
+			}
 			display.tick();
 			display.repaint();
 			next += frameMillis;

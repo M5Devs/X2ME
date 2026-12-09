@@ -106,11 +106,11 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public boolean hasPointerEvents() {
-		return false;
+		return true;
 	}
 
 	public boolean hasPointerMotionEvents() {
-		return false;
+		return true;
 	}
 
 	public boolean hasRepeatEvents() {
@@ -215,6 +215,27 @@ public abstract class Canvas extends Displayable {
 	/** Called by the display for every host key-repeat event. */
 	protected void postKeyRepeated(int keyCode) {
 		keyRepeated(keyCode);
+	}
+
+	protected void pointerPressed(int x, int y) {
+	}
+
+	protected void pointerReleased(int x, int y) {
+	}
+
+	protected void pointerDragged(int x, int y) {
+	}
+
+	protected void postPointerPressed(int x, int y) {
+		pointerPressed(x, y);
+	}
+
+	protected void postPointerReleased(int x, int y) {
+		pointerReleased(x, y);
+	}
+
+	protected void postPointerDragged(int x, int y) {
+		pointerDragged(x, y);
 	}
 
 	/**

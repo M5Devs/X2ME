@@ -181,6 +181,14 @@ public class Graphics {
 		translateY += dy;
 	}
 
+	public int getSurfaceWidth() {
+		return width;
+	}
+
+	public int getSurfaceHeight() {
+		return height;
+	}
+
 	public int getTranslateX() {
 		return translateX;
 	}

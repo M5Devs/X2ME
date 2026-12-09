@@ -23,6 +23,10 @@ public final class Native {
 	public static final int KEY_EVENT_UP = 2;
 	public static final int KEY_EVENT_REPEAT = 3;
 
+	public static final int POINTER_EVENT_DOWN = 1;
+	public static final int POINTER_EVENT_UP = 2;
+	public static final int POINTER_EVENT_MOVE = 3;
+
 	private Native() {
 	}
 
@@ -41,6 +45,9 @@ public final class Native {
 	 * or 0 when the queue is empty.
 	 */
 	public static native int pollKeyEvent();
+
+	/** Packed pointer event: type<<24 | y<<12 | x. */
+	public static native int pollPointerEvent();
 
 	public static native long getTicks();
 

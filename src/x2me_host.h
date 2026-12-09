@@ -27,6 +27,18 @@ enum KeyEventType {
 	kKeyRepeat = 3,
 };
 
+enum PointerEventType {
+	kPointerDown = 1,
+	kPointerUp = 2,
+	kPointerMove = 3,
+};
+
+struct PointerEvent {
+	int type;
+	int x;
+	int y;
+};
+
 struct KeyEvent {
 	int type;
 	int code;
@@ -36,6 +48,13 @@ struct InjectedKey {
 	int frame;
 	int type;
 	int code;
+};
+
+struct InjectedPointer {
+	int frame;
+	int type;
+	int x;
+	int y;
 };
 
 /**
@@ -60,10 +79,12 @@ public:
 	int height() const { return height_; }
 	uint64_t ticks() const;
 	int takeKey(KeyEvent& out);
+	int takePointer(PointerEvent& out);
 	void requestQuit() { quit_ = true; }
 	void setMaxFrames(int frames) { max_frames_ = frames; }
 	void setTitle(const std::string& title);
 	void addInjectedKey(int frame, int type, int code);
+	void addInjectedPointer(int frame, int type, int x, int y);
 	void vibrate(int ms);
 
 	void saveScreenshot(const std::string& path) const;
@@ -73,15 +94,20 @@ public:
 
 private:
 	void queueKey(int type, int code);
+	void queuePointer(int type, int x, int y);
 	void injectDueKeys();
+	void injectDuePointers();
 
 	SDL_Window* window_ = nullptr;
 	SDL_Renderer* renderer_ = nullptr;
 	SDL_Texture* texture_ = nullptr;
 	std::vector<uint32_t> framebuffer_;
 	std::deque<KeyEvent> keys_;
+	std::deque<PointerEvent> pointers_;
 	std::vector<InjectedKey> injected_;
+	std::vector<InjectedPointer> injected_pointers_;
 	size_t next_injected_ = 0;
+	size_t next_injected_pointer_ = 0;
 	int width_ = 0;
 	int height_ = 0;
 	bool quit_ = false;

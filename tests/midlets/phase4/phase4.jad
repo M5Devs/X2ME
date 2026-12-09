@@ -1,0 +1,9 @@
+MIDlet-Name: X2ME Phase4 Test
+MIDlet-Version: 1.0
+MIDlet-Vendor: X2ME
+MIDlet-1: M3G, , test.M3GMidlet
+MIDlet-2: Mascot, , test.MascotMidlet
+MIDlet-3: Touch, , test.TouchMidlet
+MIDlet-4: File, , test.FileMidlet
+MIDlet-5: GL, , test.GLMidlet
+MIDlet-Jar-URL: phase4.jar

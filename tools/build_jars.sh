@@ -99,14 +99,34 @@ build_x2me_jar() {
 	rm -rf "${classes}"
 	mkdir -p "${classes}"
 	find "${src}" -name '*.java' > "${WORK}/x2me-sources.txt"
-	"${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -d "${classes}" \
-		@"${WORK}/x2me-sources.txt"
+	"${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
+		-d "${classes}" @"${WORK}/x2me-sources.txt"
 	"${JAR}" cf "${jar_out}" -C "${classes}" .
 	log "wrote ${jar_out}"
 }
 
+augment_rt_jar() {
+        local rt_classes="${WORK}/rt-classes"
+        local x2me_classes="${WORK}/x2me-classes"
+        local jar_out="${OUT}/minijvm_rt.jar"
+
+        # Connector resolves protocol classes through the bootstrap loader.
+        # JSR-75's Protocol and its small suite/filesystem support must therefore
+        # live in the bootstrap archive, while still reusing the X2ME sources.
+        mkdir -p "${rt_classes}"
+        for pkg in org/mini/net/file javax/microedition/io/file x2me/suite; do
+                if [ -d "${x2me_classes}/${pkg}" ]; then
+                        mkdir -p "${rt_classes}/${pkg}"
+                        cp -R "${x2me_classes}/${pkg}/." "${rt_classes}/${pkg}/"
+                fi
+        done
+        "${JAR}" cf "${jar_out}" -C "${rt_classes}" .
+        log "augmented ${jar_out} with the JSR-75 bootstrap protocol"
+}
+
 build_rt_jar
 build_x2me_jar
+augment_rt_jar
 
 log "done:"
 ls -lh "${OUT}"/*.jar

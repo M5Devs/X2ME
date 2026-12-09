@@ -23,6 +23,22 @@ namespace {
 
 constexpr uint32_t kBackground = 0xFF000000;
 
+void windowToFramebuffer(SDL_Renderer* renderer, int windowX, int windowY,
+                        int framebufferWidth, int framebufferHeight, int& x, int& y)
+{
+        float logicalX = static_cast<float>(windowX);
+        float logicalY = static_cast<float>(windowY);
+        if (renderer != nullptr) {
+                SDL_RenderWindowToLogical(renderer, windowX, windowY, &logicalX, &logicalY);
+        }
+        x = static_cast<int>(logicalX);
+        y = static_cast<int>(logicalY);
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x >= framebufferWidth) x = framebufferWidth - 1;
+        if (y >= framebufferHeight) y = framebufferHeight - 1;
+}
+
 int keyToJ2me(SDL_Keycode sym)
 {
 	switch (sym) {
@@ -148,6 +164,11 @@ void Host::queueKey(int type, int code)
 	}
 }
 
+void Host::queuePointer(int type, int x, int y)
+{
+	pointers_.push_back({type, x, y});
+}
+
 void Host::injectDueKeys()
 {
 	while (next_injected_ < injected_.size()) {
@@ -157,6 +178,18 @@ void Host::injectDueKeys()
 		}
 		queueKey(key.type, key.code);
 		next_injected_++;
+	}
+}
+
+void Host::injectDuePointers()
+{
+	while (next_injected_pointer_ < injected_pointers_.size()) {
+		const InjectedPointer& pointer = injected_pointers_[next_injected_pointer_];
+		if (pointer.frame > frame_count_) {
+			break;
+		}
+		queuePointer(pointer.type, pointer.x, pointer.y);
+		next_injected_pointer_++;
 	}
 }
 
@@ -182,12 +215,53 @@ int Host::pump()
 			queueKey(kKeyUp, code);
 			break;
 		}
+		case SDL_MOUSEBUTTONDOWN: {
+			int x = 0;
+			int y = 0;
+			windowToFramebuffer(renderer_, event.button.x, event.button.y,
+			                    width_, height_, x, y);
+			queuePointer(kPointerDown, x, y);
+			break;
+		}
+		case SDL_MOUSEBUTTONUP: {
+			int x = 0;
+			int y = 0;
+			windowToFramebuffer(renderer_, event.button.x, event.button.y,
+			                    width_, height_, x, y);
+			queuePointer(kPointerUp, x, y);
+			break;
+		}
+		case SDL_MOUSEMOTION:
+			if ((event.motion.state & SDL_BUTTON_LMASK) != 0) {
+				int x = 0;
+				int y = 0;
+				windowToFramebuffer(renderer_, event.motion.x, event.motion.y,
+				                    width_, height_, x, y);
+				queuePointer(kPointerMove, x, y);
+			}
+			break;
+		case SDL_FINGERDOWN:
+			queuePointer(kPointerDown,
+			             static_cast<int>(event.tfinger.x * width_),
+			             static_cast<int>(event.tfinger.y * height_));
+			break;
+		case SDL_FINGERUP:
+			queuePointer(kPointerUp,
+			             static_cast<int>(event.tfinger.x * width_),
+			             static_cast<int>(event.tfinger.y * height_));
+			break;
+		case SDL_FINGERMOTION:
+			queuePointer(kPointerMove,
+			             static_cast<int>(event.tfinger.x * width_),
+			             static_cast<int>(event.tfinger.y * height_));
+			break;
 		default:
 			break;
 		}
 	}
 
 	injectDueKeys();
+	injectDuePointers();
 
 	if (max_frames_ > 0 && frame_count_ >= max_frames_) {
 		quit_ = true;
@@ -227,6 +301,16 @@ int Host::takeKey(KeyEvent& out)
 	return 1;
 }
 
+int Host::takePointer(PointerEvent& out)
+{
+	if (pointers_.empty()) {
+		return 0;
+	}
+	out = pointers_.front();
+	pointers_.pop_front();
+	return 1;
+}
+
 void Host::setTitle(const std::string& title)
 {
 	if (window_ != nullptr) {
@@ -239,6 +323,15 @@ void Host::addInjectedKey(int frame, int type, int code)
 	injected_.push_back({frame, type, code});
 	std::stable_sort(injected_.begin(), injected_.end(),
 	                 [](const InjectedKey& a, const InjectedKey& b) {
+		                 return a.frame < b.frame;
+	                 });
+}
+
+void Host::addInjectedPointer(int frame, int type, int x, int y)
+{
+	injected_pointers_.push_back({frame, type, x, y});
+	std::stable_sort(injected_pointers_.begin(), injected_pointers_.end(),
+	                 [](const InjectedPointer& a, const InjectedPointer& b) {
 		                 return a.frame < b.frame;
 	                 });
 }

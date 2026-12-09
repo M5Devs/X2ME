@@ -16,7 +16,32 @@ upstream Apache-2.0 / MIT attribution.
 
 ---
 
-## Status — phase 3 (real-world 2D games)
+## Status — phase 4 (3D and pointer input)
+
+Phase 4 adds the 3D and pointer surface used by late-era J2ME games:
+
+- **M3G 3D** — `javax.microedition.m3g` scene graph, camera, lights, mesh
+  vertex/index/color buffers, textures, perspective/projection transforms and
+  a software triangle rasterizer with z-buffering and clipping.
+- **Mascot Capsule 3D** — `com.mascotcapsule.micro3d.v3` figures, textures,
+  affine transforms and the `Graphics3D` raster path, including the built-in
+  `drawCube`/`drawFigure` helpers.
+- **Touch and pointer input** — `Canvas.hasPointerEvents()` /
+  `hasPointerMotionEvents()`, `pointerPressed`/`pointerReleased`/
+  `pointerDragged`, an SDL mouse/touch bridge and deterministic
+  `--pointer` injection for headless tests.
+- **JSR-75 FileConnection** — sandboxed per-suite `file:///` roots with
+  create/read/write/list/delete, closed over the portable POSIX layer.
+- **Portable GLES2/WebGL backend** — an optional native OpenGL ES 2.0 scene
+  path with GLSL ES shaders and an offscreen render target; Emscripten maps
+  the same entry points to WebGL1. The software rasterizer remains the
+  guaranteed fallback.
+
+Verified headlessly with `tools/verify_phase4.sh`: M3G textured triangles,
+Mascot Capsule figures, injected pointer down/move/up, JSR-75 file I/O and the
+GLES2 shader smoke triangle all produce asserted pixels and clean exits.
+
+![Phase 4 acceptance screen](docs/phase4-screenshot.png)
 
 Phase 3 completes the MIDP 2.0 surface that real 2D J2ME games rely on:
 
@@ -56,6 +81,20 @@ RMS) and Phase 1 (workspace, licensing, `AUDIT.md`, `EXTRACTION_PLAN.md`,
 CMake + miniJVM + SDL2 PoC) remain in place and are still verified by
 `tools/verify_phase2.sh`.
 
+Delivered in phase 4:
+
+- 3D: `javax.microedition.m3g.*` (`Graphics3D`, `World`, `Camera`, `Light`,
+  `Mesh`, `VertexBuffer`, `IndexBuffer`, `Appearance`, `Texture2D`,
+  `Transform`, `Loader`) and `com.mascotcapsule.micro3d.v3.*`
+  (`Graphics3D`, `Figure`, `FigureLayout`, `Texture`, `Util3D`, `ActionTable`).
+- Input: pointer events in `x2me.port.Native`, `Canvas` and `Display`, plus the
+  SDL2 mouse/touch host bridge.
+- Files: `javax.microedition.io.file.*` backed by `./data/<suite-id>/`.
+- GLES2: `x2me.port.NativeGL` + `src/x2me_gl.cpp`, compiled when a GLES2
+  library is found and falling back to a stub otherwise.
+- Test harness: `tests/midlets/phase4`, `tools/build_phase4_midlet.sh`,
+  `tools/verify_phase4.sh`.
+
 Delivered in phase 3:
 
 - LCDUI: `Display`, `Displayable`, `Canvas` fullscreen constructor, `Form`,
@@ -87,12 +126,15 @@ java/src/android/util/Log.java   logging shim for copied J2ME-Loader code
 java/src/com/example/poc/PocMidlet.java
 tests/midlets/phase2/   external-MIDlet acceptance suite (jar + JAD + manifest)
 tests/midlets/phase3/   LCDUI + media + Nokia acceptance suite
+tests/midlets/phase4/   M3G + Mascot + touch + JSR-75 + GLES2 suite
 tests/assets/           PNG sprites decoded from the jar
 tools/build_jars.sh     builds minijvm_rt.jar + x2me.jar
 tools/build_test_midlet.sh  builds build/test/phase2.jar
 tools/build_phase3_midlet.sh  builds build/test/phase3.jar
+tools/build_phase4_midlet.sh  builds build/test/phase4.jar
 tools/verify_phase2.sh  headless external-MIDlet verification
 tools/verify_phase3.sh  headless LCDUI/media/Nokia verification
+tools/verify_phase4.sh  headless M3G/Mascot/touch/JSR-75/GLES2 verification
 tools/fetch_deps.sh     clones pinned miniJVM / J2ME-Loader revisions
 deps/                   reference checkouts (not committed)
 ```
@@ -157,6 +199,7 @@ Options:
 --fps <n>           frame pacing target         (default 60)
 --frames <n>        exit after n frames
 --inject <script>   inject keys, e.g. "5:d:-4,10:u:-4" (d/u/r)
+--pointer <script>  inject pointers, e.g. "2:d:40:60,4:m:80:120,6:u:80:120"
 --screenshot <path> write final frame as BMP
 ```
 
@@ -168,7 +211,7 @@ Expected output for an external suite:
 
 ```
 [X2ME] host 240x320 video=dummy renderer=yes
-[X2ME] 0.1.0-phase3 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
+[X2ME] 0.1.0-phase4 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
 [JAVA] suite: X2ME Phase3 Test 1.0 by X2ME
 [JAVA] MIDlet-1 entries, running Audio -> test.AudioMidlet
 [JAVA] [TEST] tone=ok
@@ -176,6 +219,18 @@ Expected output for an external suite:
 [X2ME] frames=8 framebuffer 240x320 hash=0x... non-background=...
 [X2ME] exit 0
 ```
+
+### Phase 4 acceptance test
+
+```bash
+./tools/verify_phase4.sh
+```
+
+This builds the emulator and `build/test/phase4.jar`, runs five test MIDlets
+headlessly with injected pointer events, and asserts on logs and framebuffers:
+M3G textured colors, the Mascot Capsule filled figure, pointer down/move/up,
+JSR-75 create/read/list/delete, and the GLES2 shader smoke triangle (through
+the SDL `offscreen` video driver).
 
 ### Phase 3 acceptance test
 
@@ -206,7 +261,7 @@ Runtime data:
 
 ```
 ./rms/<suite-id>/       RecordStore files (header + records)
-./data/<suite-id>/      reserved for file connections
+./data/<suite-id>/      JSR-75 FileConnection sandbox per suite
 ```
 
 ---

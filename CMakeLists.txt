@@ -58,16 +58,34 @@ add_executable(x2me
 	src/x2me_host.cpp
 	src/x2me_port.cpp
 	src/x2me_audio.cpp
+	src/x2me_gl.cpp
 	src/stb_image_impl.cpp)
 
 target_include_directories(x2me PRIVATE src third_party/stb)
 
 target_compile_definitions(x2me PRIVATE
-	X2ME_VERSION="${PROJECT_VERSION}-phase3"
+	X2ME_VERSION="${PROJECT_VERSION}-phase4"
 	X2ME_DEFAULT_BOOT_JAR="${X2ME_BOOT_JAR}"
 	X2ME_DEFAULT_APP_JAR="${X2ME_APP_JAR}")
 
 target_link_libraries(x2me PRIVATE x2me_minijvm ${X2ME_SDL2_TARGET})
+
+# Optional GLES2 path. Emscripten maps these calls to WebGL1; desktop builds
+# use libGLESv2 when available, and otherwise fall back to the software
+# rasterizer through the stub in x2me_gl.cpp.
+if(EMSCRIPTEN)
+	target_compile_definitions(x2me PRIVATE X2ME_HAS_GLES2=1)
+else()
+	find_package(PkgConfig QUIET)
+	if(PkgConfig_FOUND)
+		pkg_check_modules(GLESV2 QUIET glesv2)
+	endif()
+	if(GLESV2_FOUND)
+		target_compile_definitions(x2me PRIVATE X2ME_HAS_GLES2=1)
+		target_include_directories(x2me PRIVATE ${GLESV2_INCLUDE_DIRS})
+		target_link_libraries(x2me PRIVATE ${GLESV2_LIBRARIES})
+	endif()
+endif()
 
 if(X2ME_BUILD_JARS)
 	add_dependencies(x2me jars)

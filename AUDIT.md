@@ -239,3 +239,31 @@ The audit confirms the phase 1 strategy: **do not port the Android view
 hierarchy**. Keep the J2ME API signatures, replace the rendering/input/audio
 bottoms with a small native port layer, and copy the ~480 Android-free files
 as-is.
+
+---
+
+## 7. Phase 4 delta — 3D, pointer input, JSR-75 and GLES2
+
+The Phase 4 port removes the last Android-shaped pieces from the 3D, pointer
+and filesystem paths. The only remaining `android.*` import in the portable
+Java tree is the deliberate `android.util.Log` shim (`java/src/android/util/Log.java`),
+used by two RMS classes; no Android framework class is required at runtime.
+
+| J2ME-Loader subsystem | Android dependency removed | X2ME replacement |
+|---|---|---|
+| `javax.microedition.m3g.Graphics3D` | `android.graphics.Bitmap`, `android.graphics.Rect` | `Graphics` surface + plain ARGB `int[]`; software triangle rasterizer with z-buffer, near-plane clipping and texture sampling |
+| `ru.woesss.j2me.micro3d.*` (Mascot Capsule) | `Bitmap`, `Canvas`, `PorterDuff`, `GLU`, `GLUtils`, `SparseIntArray`, `Log`, `SharedPreferences` | `com.mascotcapsule.micro3d.v3` pure-math port + `MascotRaster` software rasterizer; no Android/GLU calls |
+| `lcdui.Canvas` motion handling | `android.view.MotionEvent`, `InputConnection` | `x2me.port.Native` pointer queue; `Display` dispatch to `Canvas.pointerPressed/Released/Dragged`; SDL mouse/touch host bridge |
+| `org.microemu.cldc.file.FileSystemFileConnection` | `Context`, `Uri`, `FileProvider` | `javax.microedition.io.file.FileConnectionImpl` over `java.io.File`, rooted at `./data/<suite-id>/`; `file:///` protocol registered in the bootstrap jar |
+| `lcdui.graphics.GlesView` / Android GLES20 | `GLSurfaceView`, `GLES20`, `GLU`, `GLUtils` | optional `src/x2me_gl.cpp` GLES2/WebGL1 backend (`NativeGL`) with GLSL ES 1.00 shaders; software rasterizer remains the fallback |
+
+### Verification hooks
+
+- `tests/midlets/phase4` covers M3G, Mascot Capsule, pointer input, JSR-75 and
+  the GLES2 shader smoke triangle.
+- `tools/verify_phase4.sh` builds the jars, runs all five MIDlets headlessly
+  (`SDL_VIDEODRIVER=dummy`, with `offscreen` for the GL context) and asserts on
+  logs plus BMP pixel counts.
+- `tools/build_jars.sh` adds the JSR-75 protocol, file connection and suite
+  support classes to `minijvm_rt.jar`, because `javax.microedition.io.Connector`
+  resolves protocol classes through the bootstrap loader.

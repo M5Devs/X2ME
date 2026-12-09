@@ -10,6 +10,7 @@
 
 #include "x2me_port.h"
 #include "x2me_host.h"
+#include "x2me_gl.h"
 #include "x2me_audio.h"
 
 #include "stb_image.h"
@@ -55,6 +56,19 @@ s32 nativePollKeyEvent(Runtime* runtime, JClass*)
 	if (x2me::host().takeKey(event)) {
 		// Pack type in the high byte, key code in the low 24 bits.
 		push_int(runtime->stack, (event.type << 24) | (event.code & 0xFFFFFF));
+	} else {
+		push_int(runtime->stack, 0);
+	}
+	return 0;
+}
+
+s32 nativePollPointerEvent(Runtime* runtime, JClass*)
+{
+	x2me::PointerEvent event{};
+	if (x2me::host().takePointer(event)) {
+		// Pack type in the high byte; x and y fit in 12 bits each.
+		push_int(runtime->stack, (event.type << 24)
+		         | ((event.y & 0xFFF) << 12) | (event.x & 0xFFF));
 	} else {
 		push_int(runtime->stack, 0);
 	}
@@ -258,7 +272,30 @@ s32 nativeAudioAvailable(Runtime* runtime, JClass*)
 	return 0;
 }
 
+s32 nativeGLAvailable(Runtime* runtime, JClass*)
+{
+        push_int(runtime->stack, x2me::gles_available() ? 1 : 0);
+        return 0;
+}
+
+s32 nativeGLSmokeTest(Runtime* runtime, JClass*)
+{
+        Instance* pixels = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+        s32 width = localvar_getInt(runtime->localvar, 1);
+        s32 height = localvar_getInt(runtime->localvar, 2);
+        if (pixels != nullptr && width > 0 && height > 0
+                && jarray_length(pixels) >= width * height) {
+                int result = x2me::gles_smoke_test(reinterpret_cast<int32_t*>(jarray_body(pixels)),
+                                                   width, height);
+                push_int(runtime->stack, result);
+        } else {
+                push_int(runtime->stack, 0);
+        }
+        return 0;
+}
+
 #define NATIVE(name, sig, fn) {const_cast<c8*>("x2me/port/Native"), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
+#define GL_NATIVE(name, sig, fn) {const_cast<c8*>("x2me/port/NativeGL"), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
 
 java_native_method kMethods[] = {
 		NATIVE("getScreenWidth", "()I", nativeGetScreenWidth),
@@ -266,6 +303,9 @@ java_native_method kMethods[] = {
 		NATIVE("present", "([I)V", nativePresent),
 		NATIVE("pumpEvents", "()I", nativePumpEvents),
 		NATIVE("pollKeyEvent", "()I", nativePollKeyEvent),
+		NATIVE("pollPointerEvent", "()I", nativePollPointerEvent),
+		GL_NATIVE("available", "()Z", nativeGLAvailable),
+		GL_NATIVE("smokeTest", "([III)I", nativeGLSmokeTest),
 		NATIVE("getTicks", "()J", nativeGetTicks),
 		NATIVE("log", "(Ljava/lang/String;)V", nativeLog),
 		NATIVE("quit", "()V", nativeQuit),

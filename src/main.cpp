@@ -24,7 +24,7 @@
 #define X2ME_DEFAULT_APP_JAR "build/jars/x2me.jar"
 #endif
 #ifndef X2ME_VERSION
-#define X2ME_VERSION "0.2.0-phase2"
+#define X2ME_VERSION "0.1.0-phase4"
 #endif
 
 namespace {
@@ -58,6 +58,7 @@ void printUsage()
 			"  --fps <n>           frame pacing target (default 60)\n"
 			"  --frames <n>        exit after n frames (headless CI)\n"
 			"  --inject <script>   inject keys, e.g. \"5:d:-4,10:u:-4\" (d/u/r)\n"
+			"  --pointer <script>  inject pointers, e.g. \"2:d:40:60,4:m:80:120,6:u:80:120\"\n"
 			"  --screenshot <path> write the last frame as BMP\n"
 			"  --help              show this help\n"
 			"\n"
@@ -106,6 +107,50 @@ bool parseInject(const std::string& script)
 		}
 	}
 	return true;
+}
+
+bool parsePointerInject(const std::string& script)
+{
+        if (script.empty()) {
+                return true;
+        }
+        size_t start = 0;
+        while (start <= script.size()) {
+                size_t end = script.find(',', start);
+                if (end == std::string::npos) {
+                        end = script.size();
+                }
+                std::string item = script.substr(start, end - start);
+                start = end + 1;
+                if (item.empty()) {
+                        continue;
+                }
+                size_t c1 = item.find(':');
+                size_t c2 = c1 == std::string::npos ? std::string::npos : item.find(':', c1 + 1);
+                size_t c3 = c2 == std::string::npos ? std::string::npos : item.find(':', c2 + 1);
+                if (c1 == std::string::npos || c2 == std::string::npos || c3 == std::string::npos) {
+                        std::fprintf(stderr, "[X2ME] bad --pointer item: %s\n", item.c_str());
+                        return false;
+                }
+                try {
+                        int frame = std::stoi(item.substr(0, c1));
+                        std::string type = item.substr(c1 + 1, c2 - c1 - 1);
+                        int x = std::stoi(item.substr(c2 + 1, c3 - c2 - 1));
+                        int y = std::stoi(item.substr(c3 + 1));
+                        int type_id = type == "d" ? x2me::kPointerDown
+                                      : type == "u" ? x2me::kPointerUp
+                                      : type == "m" ? x2me::kPointerMove : 0;
+                        if (type_id == 0 || frame < 0 || x < 0 || y < 0) {
+                                std::fprintf(stderr, "[X2ME] bad --pointer item: %s\n", item.c_str());
+                                return false;
+                        }
+                        x2me::host().addInjectedPointer(frame, type_id, x, y);
+                } catch (...) {
+                        std::fprintf(stderr, "[X2ME] bad --pointer item: %s\n", item.c_str());
+                        return false;
+                }
+        }
+        return true;
 }
 
 bool parseArgs(int argc, char** argv, Options& options)
@@ -174,6 +219,10 @@ bool parseArgs(int argc, char** argv, Options& options)
 			const char* value = next("--inject");
 			if (value == nullptr) return false;
 			if (!parseInject(value)) return false;
+		} else if (arg == "--pointer") {
+			const char* value = next("--pointer");
+			if (value == nullptr) return false;
+			if (!parsePointerInject(value)) return false;
 		} else if (!arg.empty() && arg[0] == '-') {
 			std::fprintf(stderr, "[X2ME] unknown option: %s\n", arg.c_str());
 			return false;

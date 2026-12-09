@@ -247,6 +247,27 @@ public class Display {
                 }
         }
 
+        public void dispatchPointerEvent(int type, int x, int y) {
+                if (current == null || !(current instanceof Canvas)) {
+                        return;
+                }
+                Canvas canvas = (Canvas) current;
+                switch (type) {
+                        case Native.POINTER_EVENT_DOWN:
+                                canvas.postPointerPressed(x, y);
+                                break;
+                        case Native.POINTER_EVENT_UP:
+                                canvas.postPointerReleased(x, y);
+                                break;
+                        case Native.POINTER_EVENT_MOVE:
+                                canvas.postPointerDragged(x, y);
+                                break;
+                        default:
+                                return;
+                }
+                repaint();
+        }
+
         private void handleCommandKey(int keyCode) {
                 Command[] commands = current.getCommands();
                 if (commands.length == 0) {

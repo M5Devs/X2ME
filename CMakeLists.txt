@@ -102,6 +102,7 @@ else()
 endif()
 
 target_compile_definitions(x2me PRIVATE
+        SDL_MAIN_HANDLED
         X2ME_VERSION="${PROJECT_VERSION}-phase5"
         X2ME_DEFAULT_BOOT_JAR="${X2ME_DEFAULT_BOOT_JAR}"
         X2ME_DEFAULT_APP_JAR="${X2ME_DEFAULT_APP_JAR}")

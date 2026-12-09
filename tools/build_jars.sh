@@ -42,6 +42,10 @@ jdk_major() {
 
 # Locate an Eclipse batch compiler; returns a command prefix array via ECJ_CMD.
 find_ecj() {
+	if [ -n "${ECJ_JAR:-}" ] && [ -f "${ECJ_JAR}" ]; then
+		ECJ_CMD=(java -jar "${ECJ_JAR}")
+		return 0
+	fi
 	if command -v ecj >/dev/null 2>&1; then
 		if ecj -version >/dev/null 2>&1; then
 			ECJ_CMD=(ecj)

@@ -29,3 +29,7 @@
 # Runtime data
 /rms/
 /data/
+
+# Python
+__pycache__/
+*.pyc

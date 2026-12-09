@@ -13,7 +13,7 @@ if [[ ! -f "$X2ME_JAR" ]]; then
 	exit 1
 fi
 
-rm -rf "$OUT"
+rm -rf "$CLASSES"
 mkdir -p "$CLASSES"
 
 mapfile -t SOURCES < <(find "$SRC/src" -name '*.java' | sort)

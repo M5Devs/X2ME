@@ -16,48 +16,60 @@ upstream Apache-2.0 / MIT attribution.
 
 ---
 
-## Status — phase 2 (external MIDlets)
+## Status — phase 3 (real-world 2D games)
 
-Phase 2 turns X2ME from a fixed demo into a real MIDlet host: it loads an
-external `.jar` (optionally with a `.jad`), reads the manifest, instantiates the
-MIDlet and runs it against a portable MIDP 2.0 2D subset.
+Phase 3 completes the MIDP 2.0 surface that real 2D J2ME games rely on:
 
-Verified headlessly with `tools/verify_phase2.sh`:
+- **LCDUI widgets** — `Form`, `List`, `TextBox`, `Alert`, `StringItem`,
+  `ImageItem`, `Gauge`, `TextField`, `Choice`, `ChoiceGroup`, plus the shared
+  `Display`/`Displayable` soft-key bar, command menu and item focus handling.
+- **Enhanced Canvas** — normal and fullscreen (`FullCanvas`) modes, command
+  keys, arrows, fire, soft keys and key up/down/repeat dispatch.
+- **Media API (MMAPI)** — `Manager`, `Player`, `PlayerListener`,
+  `VolumeControl`, `ToneControl`, `MIDIControl`, `StopTimeControl`; WAV/PCM,
+  MIDI and tone sequences are rendered by the SDL2 mixer.
+- **Nokia API** — `FullCanvas`, `DirectGraphics`, `DirectUtils`,
+  `DeviceControl` (vibration, lights, flip) and `com.nokia.mid.sound.Sound`
+  (tone, WAV, MIDI, gain and state listeners).
+- **Networking** — `javax.microedition.io` (`Connector`, `HttpConnection`,
+  `StreamConnection`, …) is provided by the miniJVM runtime; verified end to
+  end against a loopback HTTP server, with no Android class involved.
 
-- `build/test/phase2.jar` is loaded through the miniJVM class loader; the
-  MIDlet class comes from the jar, not from the emulator's own classpath.
-- Manifest and JAD properties reach the MIDlet via `getAppProperty()`.
-- PNG resources are read from the jar and decoded by `stb_image`.
-- Text renders through an embedded bitmap font; `drawString` honours
-  LEFT/RIGHT/HCENTER and TOP/BOTTOM/BASELINE anchors.
-- All eight `drawRegion` transforms, `Sprite`, `TiledLayer`, `GameCanvas`,
-  `fillArc`, `fillRoundRect`, `fillTriangle`, `drawArc`, clipping, translation
-  and stroke styles render correctly.
-- Key down/up/repeat reach `Canvas`/`GameCanvas`; `getKeyStates()` works.
-- RMS records persist between runs in `./rms/<suite>/` (counter 1 → 2).
+Verified headlessly with `tools/verify_phase3.sh`:
 
-![Phase 2 acceptance screen](docs/phase2-screenshot.png)
+- Seven test MIDlets exercise audio (including Nokia `Sound`), `List`, `Form`,
+  `Alert`, `TextBox`, the Nokia `FullCanvas`/`DirectGraphics` path, and
+  `Connector`/`HttpConnection`.
+- Audio lifecycle assertions cover `STARTED`/`STOPPED`/`CLOSED`, WAV duration,
+  MIDI playback, tone sequences and silent handling of unknown formats.
+- Soft-key command menus, item selection, text editing, gauge/choice state
+  listeners and timed `Alert` dismissal all run through injected key events.
+- Framebuffer assertions check the rendered widget chrome, gauge fill,
+  polygons, text and colors, not just log strings.
+- The verifier starts a local HTTP server, injects its URL through the JAD, and
+  checks that `HttpConnection` returns 200 with the expected body.
 
-Delivered in this phase:
+![Phase 3 acceptance screen](docs/phase3-screenshot.png)
 
-- MIDlet suite loader: `x2me/suite/{SuiteLoader,SuiteInfo,MidletInfo,
-  ManifestParser,SuiteContext}` (jar manifest + JAD merge, `MIDlet-N` parsing,
-  per-suite data directories, resource lookup with classpath fallback).
-- `x2me/Launcher`: instantiates the selected MIDlet, runs the frame loop,
-  dispatches host key events and handles `notifyDestroyed()`.
-- Portable LCDUI 2D: `Graphics` (primitives, regions, clipping, translate,
-  text), `Image` (create/RGB/decode), `Font`, `Canvas`, `Display`,
-  `Displayable`, `Command`, `CommandListener`, `GameCanvas`.
-- `javax.microedition.lcdui.game`: `Layer`, `LayerManager`, `Sprite`,
-  `TiledLayer` — the Android `Matrix` dependency in `Sprite` was removed.
-- RMS: `RecordStore` and its implementation, with `FileRecordStoreManager`
-  replacing Android's private-files storage.
-- Native bridge: `decodeImage` via stb_image, framebuffer upload, event pump,
-  key queue and a small `android.util.Log` shim for copied code.
-- End-to-end test MIDlet (`tests/midlets/phase2`) and the headless verifier.
+Phase 2 (external jar/JAD loading, 2D graphics/images/text, input, game API,
+RMS) and Phase 1 (workspace, licensing, `AUDIT.md`, `EXTRACTION_PLAN.md`,
+CMake + miniJVM + SDL2 PoC) remain in place and are still verified by
+`tools/verify_phase2.sh`.
 
-Phase 1 deliverables (workspace, licensing, `AUDIT.md`, `EXTRACTION_PLAN.md`,
-CMake + miniJVM + SDL2 PoC) remain in place.
+Delivered in phase 3:
+
+- LCDUI: `Display`, `Displayable`, `Canvas` fullscreen constructor, `Form`,
+  `List`, `TextBox`, `Alert`, `AlertType`, `Item`, `StringItem`, `ImageItem`,
+  `Gauge`, `TextField`, `Choice`, `ChoiceGroup` and the shared `Ui` helpers.
+- Media: `javax.microedition.media.{Manager,Player,PlayerListener,Control,
+  Controllable,DataSource,MediaException,TimeBase}`, controls and the native
+  SDL2 mixer bridge (`x2me.port.Audio`).
+- Nokia: `com.nokia.mid.ui.{FullCanvas,DirectGraphics,DirectGraphicsImp,
+  DirectUtils,DeviceControl}` and `com.nokia.mid.sound.{Sound,SoundListener}`.
+- Input: letter/punctuation keys are mapped in addition to arrows, fire,
+  soft keys and the numeric keypad.
+- Test harness: `tests/midlets/phase3`, `tools/build_phase3_midlet.sh`,
+  `tools/verify_phase3.sh`.
 
 ---
 
@@ -73,11 +85,14 @@ java/src/javax/...      portable J2ME API subset (no Android imports)
 java/src/x2me/...       launcher, suite loader, native bridge
 java/src/android/util/Log.java   logging shim for copied J2ME-Loader code
 java/src/com/example/poc/PocMidlet.java
-tests/midlets/phase2/   acceptance MIDlet (jar + JAD + manifest)
+tests/midlets/phase2/   external-MIDlet acceptance suite (jar + JAD + manifest)
+tests/midlets/phase3/   LCDUI + media + Nokia acceptance suite
 tests/assets/           PNG sprites decoded from the jar
 tools/build_jars.sh     builds minijvm_rt.jar + x2me.jar
 tools/build_test_midlet.sh  builds build/test/phase2.jar
-tools/verify_phase2.sh  headless end-to-end verification
+tools/build_phase3_midlet.sh  builds build/test/phase3.jar
+tools/verify_phase2.sh  headless external-MIDlet verification
+tools/verify_phase3.sh  headless LCDUI/media/Nokia verification
 tools/fetch_deps.sh     clones pinned miniJVM / J2ME-Loader revisions
 deps/                   reference checkouts (not committed)
 ```
@@ -146,19 +161,34 @@ Options:
 ```
 
 Keys: arrows → `KEY_UP/DOWN/LEFT/RIGHT`, Space/Enter → `KEY_FIRE`, `0-9` →
-`KEY_NUM0..9`, Esc → quit, F1/F2 → soft keys.
+`KEY_NUM0..9`, letters/punctuation → their ASCII codes (for `TextBox`), Esc →
+quit, F1/F2 (or Z/X) → soft keys, Backspace → `KEY_CLEAR`.
 
 Expected output for an external suite:
 
 ```
 [X2ME] host 240x320 video=dummy renderer=yes
-[X2ME] 0.1.0-phase2 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
-[JAVA] suite: X2ME Phase2 Test 1.0 by X2ME
-[JAVA] MIDlet-1 entries, running Phase 2 Test -> test.Phase2Midlet
-[JAVA] [TEST] rms=1
-[X2ME] frames=6 framebuffer 240x320 hash=0x... non-background=...
+[X2ME] 0.1.0-phase3 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
+[JAVA] suite: X2ME Phase3 Test 1.0 by X2ME
+[JAVA] MIDlet-1 entries, running Audio -> test.AudioMidlet
+[JAVA] [TEST] tone=ok
+[JAVA] [TEST] midi=ok
+[X2ME] frames=8 framebuffer 240x320 hash=0x... non-background=...
 [X2ME] exit 0
 ```
+
+### Phase 3 acceptance test
+
+```bash
+./tools/verify_phase3.sh
+```
+
+This builds the emulator and `build/test/phase3.jar`, runs seven test MIDlets
+headlessly with injected key events, and asserts on logs and framebuffers:
+audio lifecycles, `List`/`Form` selection and soft-key menus, `TextBox`
+editing, timed `Alert` return, `Gauge`/`ChoiceGroup` state listeners, the Nokia
+`FullCanvas`/`DirectGraphics` rendering path, and an HTTP GET through
+`Connector` against a temporary local server.
 
 ### Phase 2 acceptance test
 
@@ -216,8 +246,8 @@ layer and the JNI bridge stay untouched.
 |---|---|
 | 1 | Audit, licensing, minimal `MIDlet`+`Canvas`+`Graphics`, miniJVM+SDL2 PoC ✅ |
 | 2 | External jar/JAD loading, 2D graphics/images/text, input, game API, RMS ✅ |
-| 3 | LCDUI widgets (List/TextBox/Form/Alert), soft-key UI, file connections |
-| 4 | Audio (MMAPI + tones), timers, vendor APIs |
+| 3 | LCDUI widgets, soft-key UI, MMAPI audio, Nokia UI, timers, networking ✅ |
+| 4 | Web/WASM build, 3D/M3G, sensors, deeper vendor APIs |
 | 5 | M3G / Mascot Capsule / vendor 3D, Bluetooth/sensor stubs |
 | Web | Emscripten host + WebGL presentation |
 

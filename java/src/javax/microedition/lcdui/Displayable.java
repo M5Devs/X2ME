@@ -15,55 +15,104 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * MODIFIED FOR X2ME: stripped Android View/command-bar integration. Only the
- * portable Displayable surface remains.
+ * MODIFIED FOR X2ME: stripped Android View/command-bar integration. Commands,
+ * ticker and fullscreen state are portable and painted by the SDL2 host.
  */
 
 package javax.microedition.lcdui;
 
+import java.util.Vector;
+
 public abstract class Displayable {
-	private String title;
+        private String title;
+        private Ticker ticker;
+        private CommandListener commandListener;
+        private final Vector commands = new Vector();
+        boolean fullScreen;
 
-	public void setTitle(String title) {
-		this.title = title;
-	}
+        public void setTitle(String title) {
+                this.title = title;
+        }
 
-	public String getTitle() {
-		return title;
-	}
+        public String getTitle() {
+                return title;
+        }
 
-	public boolean isShown() {
-		Display d = Display.getDisplay(null);
-		return d != null && d.getCurrent() == this;
-	}
+        public boolean isShown() {
+                Display d = Display.getDisplay(null);
+                return d != null && d.getCurrent() == this;
+        }
 
-	public void addCommand(Command cmd) {
-		if (cmd == null) {
-			throw new NullPointerException();
-		}
-	}
+        public void addCommand(Command cmd) {
+                if (cmd == null) {
+                        throw new NullPointerException();
+                }
+                if (commands.contains(cmd)) {
+                        return;
+                }
+                int index = 0;
+                while (index < commands.size()) {
+                        Command other = (Command) commands.elementAt(index);
+                        if (other.getPriority() > cmd.getPriority()) {
+                                break;
+                        }
+                        index++;
+                }
+                commands.insertElementAt(cmd, index);
+        }
 
-	public void removeCommand(Command cmd) {
-	}
+        public void removeCommand(Command cmd) {
+                commands.removeElement(cmd);
+        }
 
-	public void setCommandListener(CommandListener listener) {
-	}
+        public Command[] getCommands() {
+                Command[] result = new Command[commands.size()];
+                commands.copyInto(result);
+                return result;
+        }
 
-	public int getWidth() {
-		return x2me.port.Native.getScreenWidth();
-	}
+        public void setCommandListener(CommandListener listener) {
+                this.commandListener = listener;
+        }
 
-	public int getHeight() {
-		return x2me.port.Native.getScreenHeight();
-	}
+        CommandListener getCommandListener() {
+                return commandListener;
+        }
 
-	protected void sizeChanged(int w, int h) {
-	}
+        boolean hasCommands() {
+                return !commands.isEmpty();
+        }
 
-	void showNotify() {
-		sizeChanged(getWidth(), getHeight());
-	}
+        public Ticker getTicker() {
+                return ticker;
+        }
 
-	void hideNotify() {
-	}
+        public void setTicker(Ticker ticker) {
+                this.ticker = ticker;
+        }
+
+        public int getWidth() {
+                return x2me.port.Native.getScreenWidth();
+        }
+
+        public int getHeight() {
+                return x2me.port.Native.getScreenHeight();
+        }
+
+        protected void sizeChanged(int w, int h) {
+        }
+
+        void showNotify() {
+                sizeChanged(getWidth(), getHeight());
+        }
+
+        void hideNotify() {
+        }
+
+        abstract void paint(Graphics g);
+
+        /** Returns true when the widget consumed the key event. */
+        boolean handleKeyEvent(int type, int keyCode) {
+                return false;
+        }
 }

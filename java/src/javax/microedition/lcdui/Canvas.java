@@ -61,6 +61,11 @@ public abstract class Canvas extends Displayable {
 	protected int maxHeight;
 
 	protected Canvas() {
+		this(false);
+	}
+
+	protected Canvas(boolean fullScreen) {
+		this.fullScreen = fullScreen;
 		width = x2me.port.Native.getScreenWidth();
 		height = x2me.port.Native.getScreenHeight();
 		maxHeight = height;
@@ -93,6 +98,11 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public void setFullScreenMode(boolean mode) {
+		fullScreen = mode;
+	}
+
+	public boolean isFullScreen() {
+		return fullScreen;
 	}
 
 	public boolean hasPointerEvents() {

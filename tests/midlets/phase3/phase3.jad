@@ -1,0 +1,11 @@
+MIDlet-Name: X2ME Phase3 Test
+MIDlet-Version: 1.0
+MIDlet-Vendor: X2ME
+MIDlet-1: Audio, , test.AudioMidlet
+MIDlet-2: List, , test.ListMidlet
+MIDlet-3: Form, , test.FormMidlet
+MIDlet-4: Alert, , test.AlertMidlet
+MIDlet-5: Canvas, , test.CanvasMidlet
+MIDlet-6: TextBox, , test.TextBoxMidlet
+MIDlet-7: Net, , test.NetMidlet
+MIDlet-Jar-URL: phase3.jar

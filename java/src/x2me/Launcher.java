@@ -34,7 +34,13 @@ public final class Launcher {
 		String jadPath = arg(args, 1);
 		String selector = arg(args, 2);
 		int fps = parseInt(arg(args, 3), 60);
-
+		setSystemDefault("microedition.configuration", "CLDC-1.1");
+		setSystemDefault("microedition.profiles", "MIDP-2.0");
+		setSystemDefault("microedition.platform", "X2ME");
+		setSystemDefault("microedition.encoding", "UTF-8");
+		setSystemDefault("microedition.locale", "en-US");
+		setSystemDefault("microedition.media.version", "1.1");
+		setSystemDefault("microedition.io.file.FileConnection.version", "1.0");
 
 		SuiteInfo suite = null;
 		MIDlet midlet;
@@ -94,6 +100,7 @@ public final class Launcher {
 				}
 				display.dispatchKeyEvent(type, code);
 			}
+			display.tick();
 			display.repaint();
 			next += frameMillis;
 			long now = Native.getTicks();
@@ -105,6 +112,15 @@ public final class Launcher {
 			} else {
 				next = now;
 			}
+		}
+	}
+
+	private static void setSystemDefault(String key, String value) {
+		try {
+			if (System.getProperty(key) == null) {
+				System.setProperty(key, value);
+			}
+		} catch (Throwable ignored) {
 		}
 	}
 

@@ -10,6 +10,7 @@
 
 #include "x2me_port.h"
 #include "x2me_host.h"
+#include "x2me_audio.h"
 
 #include "stb_image.h"
 
@@ -162,6 +163,101 @@ s32 nativeDecodeImage(Runtime* runtime, JClass*)
 	return 0;
 }
 
+s32 nativeAudioPlayPcm(Runtime* runtime, JClass*)
+{
+	Instance* data = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	s32 offset = localvar_getInt(runtime->localvar, 1);
+	s32 length = localvar_getInt(runtime->localvar, 2);
+	s32 loop = localvar_getInt(runtime->localvar, 3);
+	if (data == nullptr || offset < 0 || length <= 0 || offset > jarray_length(data)) {
+		push_int(runtime->stack, -1);
+		return 0;
+	}
+	if (length > jarray_length(data) - offset) {
+		length = jarray_length(data) - offset;
+	}
+	const auto* bytes = reinterpret_cast<const uint8_t*>(jarray_body(data)) + offset;
+	push_int(runtime->stack, x2me::audio().playPcm(bytes, static_cast<size_t>(length), loop != 0));
+	return 0;
+}
+
+s32 nativeAudioPlayTone(Runtime* runtime, JClass*)
+{
+	s32 note = localvar_getInt(runtime->localvar, 0);
+	s32 duration = localvar_getInt(runtime->localvar, 1);
+	s32 volume = localvar_getInt(runtime->localvar, 2);
+	push_int(runtime->stack, x2me::audio().playTone(note, duration, volume));
+	return 0;
+}
+
+s32 nativeAudioPlayToneSequence(Runtime* runtime, JClass*)
+{
+	Instance* data = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	s32 offset = localvar_getInt(runtime->localvar, 1);
+	s32 length = localvar_getInt(runtime->localvar, 2);
+	s32 volume = localvar_getInt(runtime->localvar, 3);
+	if (data == nullptr || offset < 0 || length <= 0 || offset > jarray_length(data)) {
+		push_int(runtime->stack, -1);
+		return 0;
+	}
+	if (length > jarray_length(data) - offset) {
+		length = jarray_length(data) - offset;
+	}
+	const auto* bytes = reinterpret_cast<const uint8_t*>(jarray_body(data)) + offset;
+	push_int(runtime->stack,
+	         x2me::audio().playToneSequence(bytes, static_cast<size_t>(length), volume));
+	return 0;
+}
+
+s32 nativeAudioPlayMidi(Runtime* runtime, JClass*)
+{
+	Instance* data = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	s32 offset = localvar_getInt(runtime->localvar, 1);
+	s32 length = localvar_getInt(runtime->localvar, 2);
+	s32 loop = localvar_getInt(runtime->localvar, 3);
+	if (data == nullptr || offset < 0 || length <= 0 || offset > jarray_length(data)) {
+		push_int(runtime->stack, -1);
+		return 0;
+	}
+	if (length > jarray_length(data) - offset) {
+		length = jarray_length(data) - offset;
+	}
+	const auto* bytes = reinterpret_cast<const uint8_t*>(jarray_body(data)) + offset;
+	push_int(runtime->stack, x2me::audio().playMidi(bytes, static_cast<size_t>(length), loop != 0));
+	return 0;
+}
+
+s32 nativeAudioStop(Runtime* runtime, JClass*)
+{
+	x2me::audio().stop(localvar_getInt(runtime->localvar, 0));
+	return 0;
+}
+
+s32 nativeAudioSetVolume(Runtime* runtime, JClass*)
+{
+	x2me::audio().setVolume(localvar_getInt(runtime->localvar, 0),
+	                        localvar_getInt(runtime->localvar, 1));
+	return 0;
+}
+
+s32 nativeAudioIsPlaying(Runtime* runtime, JClass*)
+{
+	push_int(runtime->stack, x2me::audio().isPlaying(localvar_getInt(runtime->localvar, 0)) ? 1 : 0);
+	return 0;
+}
+
+s32 nativeAudioPositionMs(Runtime* runtime, JClass*)
+{
+	push_int(runtime->stack, x2me::audio().positionMs(localvar_getInt(runtime->localvar, 0)));
+	return 0;
+}
+
+s32 nativeAudioAvailable(Runtime* runtime, JClass*)
+{
+	push_int(runtime->stack, x2me::audio().available() ? 1 : 0);
+	return 0;
+}
+
 #define NATIVE(name, sig, fn) {const_cast<c8*>("x2me/port/Native"), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
 
 java_native_method kMethods[] = {
@@ -176,8 +272,32 @@ java_native_method kMethods[] = {
 		NATIVE("setTitle", "(Ljava/lang/String;)V", nativeSetTitle),
 		NATIVE("vibrate", "(I)V", nativeVibrate),
 		NATIVE("decodeImage", "([BII)[I", nativeDecodeImage),
+		NATIVE("audioPlayPcm", "([BIIZ)I", nativeAudioPlayPcm),
+		NATIVE("audioPlayTone", "(III)I", nativeAudioPlayTone),
+		NATIVE("audioPlayToneSequence", "([BIII)I", nativeAudioPlayToneSequence),
+		NATIVE("audioPlayMidi", "([BIIZ)I", nativeAudioPlayMidi),
+		NATIVE("audioStop", "(I)V", nativeAudioStop),
+		NATIVE("audioSetVolume", "(II)V", nativeAudioSetVolume),
+		NATIVE("audioIsPlaying", "(I)Z", nativeAudioIsPlaying),
+		NATIVE("audioPositionMs", "(I)I", nativeAudioPositionMs),
+		NATIVE("audioAvailable", "()Z", nativeAudioAvailable),
 };
 
+#define AUDIO_NATIVE(name, sig, fn) {const_cast<c8*>("x2me/port/Audio"), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
+
+java_native_method kAudioMethods[] = {
+		AUDIO_NATIVE("playPcm", "([BIIZ)I", nativeAudioPlayPcm),
+		AUDIO_NATIVE("playTone", "(III)I", nativeAudioPlayTone),
+		AUDIO_NATIVE("playToneSequence", "([BIII)I", nativeAudioPlayToneSequence),
+		AUDIO_NATIVE("playMidi", "([BIIZ)I", nativeAudioPlayMidi),
+		AUDIO_NATIVE("stop", "(I)V", nativeAudioStop),
+		AUDIO_NATIVE("setVolume", "(II)V", nativeAudioSetVolume),
+		AUDIO_NATIVE("isPlaying", "(I)Z", nativeAudioIsPlaying),
+		AUDIO_NATIVE("positionMs", "(I)I", nativeAudioPositionMs),
+		AUDIO_NATIVE("available", "()Z", nativeAudioAvailable),
+};
+
+#undef AUDIO_NATIVE
 #undef NATIVE
 
 } // namespace
@@ -185,4 +305,5 @@ java_native_method kMethods[] = {
 void x2me_register_natives(MiniJVM* jvm)
 {
 	native_reg_lib(jvm, kMethods, sizeof(kMethods) / sizeof(kMethods[0]));
+	native_reg_lib(jvm, kAudioMethods, sizeof(kAudioMethods) / sizeof(kAudioMethods[0]));
 }

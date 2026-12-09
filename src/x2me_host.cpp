@@ -9,6 +9,7 @@
  */
 
 #include "x2me_host.h"
+#include "x2me_audio.h"
 
 #include <SDL.h>
 
@@ -49,6 +50,20 @@ int keyToJ2me(SDL_Keycode sym)
 	if (sym >= SDLK_KP_0 && sym <= SDLK_KP_9) {
 		return '0' + static_cast<int>(sym - SDLK_KP_0);
 	}
+	if (sym >= SDLK_a && sym <= SDLK_z) {
+		return static_cast<int>(sym);
+	}
+	switch (sym) {
+	case SDLK_COMMA: return ',';
+	case SDLK_PERIOD: return '.';
+	case SDLK_MINUS: return '-';
+	case SDLK_EQUALS: return '=';
+	case SDLK_SEMICOLON: return ';';
+	case SDLK_SLASH: return '/';
+	case SDLK_LEFTBRACKET: return '[';
+	case SDLK_RIGHTBRACKET: return ']';
+	default: break;
+	}
 	return 0;
 }
 
@@ -67,10 +82,11 @@ bool Host::init(int width, int height, const std::string& title)
 	height_ = height;
 	framebuffer_.assign(static_cast<size_t>(width) * height, kBackground);
 
-	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
+	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
 		std::fprintf(stderr, "[X2ME] SDL_Init failed: %s\n", SDL_GetError());
 		return false;
 	}
+	audio().init();
 
 	window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                           width * 2, height * 2, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
@@ -109,6 +125,7 @@ bool Host::init(int width, int height, const std::string& title)
 
 void Host::shutdown()
 {
+	audio().shutdown();
 	if (texture_ != nullptr) {
 		SDL_DestroyTexture(texture_);
 		texture_ = nullptr;

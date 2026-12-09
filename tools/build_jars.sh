@@ -74,12 +74,12 @@ build_rt_jar() {
 	log "compiling miniJVM bootstrap classes"
 	rm -rf "${classes}"
 	mkdir -p "${classes}"
-	find "${src}" -name '*.java' > "${WORK}/rt-sources.txt"
+	(cd "${src}" && find . -name '*.java' | sed 's|^\./||' | sort) > "${WORK}/rt-sources.txt"
 
 	local major
 	major="$(jdk_major)"
 	if [ "${major}" -le 8 ] 2>/dev/null; then
-		"${JAVAC}" -nowarn -encoding utf-8 -d "${classes}" @"${WORK}/rt-sources.txt"
+		(cd "${src}" && "${JAVAC}" -nowarn -encoding utf-8 -d "${classes}" @"${WORK}/rt-sources.txt")
 	else
 		if ! find_ecj; then
 			log "ERROR: JDK ${major} cannot compile java.* sources."
@@ -87,8 +87,8 @@ build_rt_jar() {
 			exit 1
 		fi
 		log "using Eclipse batch compiler: ${ECJ_CMD[*]}"
-		"${ECJ_CMD[@]}" -source 1.8 -target 1.8 -nowarn -encoding utf-8 \
-			-d "${classes}" @"${WORK}/rt-sources.txt"
+		(cd "${src}" && "${ECJ_CMD[@]}" -source 1.8 -target 1.8 -nowarn -encoding utf-8 \
+			-d "${classes}" @"${WORK}/rt-sources.txt")
 	fi
 
 	if [ -d "${src}/resource" ]; then
@@ -106,15 +106,15 @@ build_x2me_jar() {
 	log "compiling X2ME Java classes"
 	rm -rf "${classes}"
 	mkdir -p "${classes}"
-	find "${src}" -name '*.java' > "${WORK}/x2me-sources.txt"
+	(cd "${src}" && find . -name '*.java' | sed 's|^\./||' | sort) > "${WORK}/x2me-sources.txt"
 	local major
 	major="$(jdk_major)"
 	if [ "${major}" -le 8 ] 2>/dev/null; then
-		"${JAVAC}" -nowarn -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
-			-d "${classes}" @"${WORK}/x2me-sources.txt"
+		(cd "${src}" && "${JAVAC}" -nowarn -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
+			-d "${classes}" @"${WORK}/x2me-sources.txt")
 	else
-		"${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
-			-d "${classes}" @"${WORK}/x2me-sources.txt"
+		(cd "${src}" && "${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
+			-d "${classes}" @"${WORK}/x2me-sources.txt")
 	fi
 	"${JAR}" cf "${jar_out}" -C "${classes}" .
 	log "wrote ${jar_out}"

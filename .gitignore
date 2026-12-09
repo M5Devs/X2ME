@@ -25,6 +25,7 @@
 *.ppm
 *.png
 !docs/**/*.png
+!tests/assets/*.png
 /.openhands/
 
 # Runtime data

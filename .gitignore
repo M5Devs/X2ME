@@ -25,3 +25,7 @@
 *.png
 !docs/**/*.png
 /.openhands/
+
+# Runtime data
+/rms/
+/data/

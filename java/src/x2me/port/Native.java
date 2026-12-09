@@ -13,11 +13,16 @@ package x2me.port;
 /**
  * Narrow native bridge between the Java J2ME API layer and the SDL2 host.
  *
- * Every method here is implemented in src/x2me_port.cpp and registered with
- * miniJVM through native_reg_lib(). Keeping the surface small makes it cheap
- * to re-implement for a new platform (desktop, Android, Web/Emscripten).
+ * The framebuffer lives in Java (see {@link Screen}); the host only receives
+ * finished frames, decodes images and delivers input. Keeping the surface
+ * small makes it cheap to re-implement for a new platform.
  */
 public final class Native {
+	public static final int KEY_EVENT_NONE = 0;
+	public static final int KEY_EVENT_DOWN = 1;
+	public static final int KEY_EVENT_UP = 2;
+	public static final int KEY_EVENT_REPEAT = 3;
+
 	private Native() {
 	}
 
@@ -25,24 +30,31 @@ public final class Native {
 
 	public static native int getScreenHeight();
 
-	public static native void fillRect(int x, int y, int width, int height, int argb);
-
-	public static native void drawLine(int x1, int y1, int x2, int y2, int argb);
-
-	public static native void drawRGB(int[] rgb, int offset, int scanlength,
-	                                  int x, int y, int width, int height, boolean processAlpha);
-
-	public static native void present();
+	/** Uploads a width*height ARGB frame to the host and presents it. */
+	public static native void present(int[] pixels);
 
 	/** Pumps the host event loop; returns 1 when the app should exit. */
 	public static native int pumpEvents();
 
-	/** Returns the next pending J2ME key code, or 0 when the queue is empty. */
-	public static native int pollKey();
+	/**
+	 * Returns a packed key event: {@code (type << 24) | (code & 0xFFFFFF)},
+	 * or 0 when the queue is empty.
+	 */
+	public static native int pollKeyEvent();
 
 	public static native long getTicks();
 
 	public static native void log(String message);
 
 	public static native void quit();
+
+	public static native void setTitle(String title);
+
+	public static native void vibrate(int milliseconds);
+
+	/**
+	 * Decodes PNG/JPEG/GIF/BMP data into {@code {width, height, argb...}},
+	 * or returns null when the image cannot be decoded.
+	 */
+	public static native int[] decodeImage(byte[] data, int offset, int length);
 }

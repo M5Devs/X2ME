@@ -16,13 +16,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * MODIFIED FOR X2ME: replaced the Android event queue and View plumbing with a
- * synchronous single-threaded dispatch suitable for the SDL2 host.
+ * MODIFIED FOR X2ME: replaced the Android event queue and View plumbing with
+ * synchronous painting into the shared ARGB screen surface.
  */
 
 package javax.microedition.lcdui;
 
 import javax.microedition.midlet.MIDlet;
+
+import x2me.port.Screen;
 
 public class Display {
 	public static final int LIST_ELEMENT = 1;
@@ -43,6 +45,7 @@ public class Display {
 
 	private static Display instance;
 
+	private final Graphics screenGraphics;
 	private Displayable current;
 	private boolean quitRequested;
 
@@ -54,6 +57,7 @@ public class Display {
 	}
 
 	private Display() {
+		screenGraphics = new Graphics(Screen.getPixels(), Screen.getWidth(), Screen.getHeight());
 	}
 
 	public void setCurrent(Displayable disp) {
@@ -85,7 +89,8 @@ public class Display {
 	}
 
 	public boolean vibrate(int duration) {
-		return false;
+		x2me.port.Native.vibrate(duration);
+		return true;
 	}
 
 	public int numAlphaLevels() {
@@ -97,11 +102,11 @@ public class Display {
 	}
 
 	public int getBestImageHeight(int imageType) {
-		return 0;
+		return Screen.getHeight();
 	}
 
 	public int getBestImageWidth(int imageType) {
-		return 0;
+		return Screen.getWidth();
 	}
 
 	public int getBorderStyle(boolean highlighted) {
@@ -117,18 +122,45 @@ public class Display {
 	}
 
 	/**
-	 * Repaints the current displayable. X2ME drives frames from the host loop
-	 * (see x2me.Launcher), so repaint is synchronous instead of queued.
+	 * Paints the current displayable into the shared screen surface and
+	 * presents it. Called by the frame loop and by Canvas.repaint().
 	 */
 	public void repaint() {
-		if (current instanceof Canvas) {
-			((Canvas) current).repaint();
+		if (!(current instanceof Canvas)) {
+			return;
 		}
+		screenGraphics.reset();
+		((Canvas) current).paint(screenGraphics);
+		Screen.present();
 	}
 
-	public void dispatchKey(int keyCode) {
-		if (current instanceof Canvas) {
-			((Canvas) current).dispatchKey(keyCode);
+	/** Blits an offscreen buffer region to the display (GameCanvas.flushGraphics). */
+	public void flush(Image image, int x, int y, int width, int height) {
+		if (image == null) {
+			return;
+		}
+		screenGraphics.reset();
+		screenGraphics.drawRegion(image, x, y, width, height, Graphics.TRANS_NONE,
+				0, 0, Graphics.TOP | Graphics.LEFT);
+	}
+
+	public void dispatchKeyEvent(int type, int keyCode) {
+		if (!(current instanceof Canvas)) {
+			return;
+		}
+		Canvas canvas = (Canvas) current;
+		switch (type) {
+			case x2me.port.Native.KEY_EVENT_DOWN:
+				canvas.postKeyPressed(keyCode);
+				break;
+			case x2me.port.Native.KEY_EVENT_UP:
+				canvas.postKeyReleased(keyCode);
+				break;
+			case x2me.port.Native.KEY_EVENT_REPEAT:
+				canvas.postKeyRepeated(keyCode);
+				break;
+			default:
+				break;
 		}
 	}
 

@@ -46,6 +46,10 @@ public abstract class MIDlet {
 		return properties.get(key);
 	}
 
+	public final boolean platformRequest(String url) {
+		return false;
+	}
+
 	public final void notifyDestroyed() {
 		destroyed = true;
 		Display.getDisplay(this).requestQuit();

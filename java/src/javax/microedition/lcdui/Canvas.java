@@ -1,7 +1,7 @@
 /*
  * Copyright 2012 Kulikov Dmitriy
- * Copyright 2017-2020 Nikita Shakarun
- * Copyright 2019-2023 Yury Kharchenko
+ * Copyright 2015-2020 Nickolay Savchenko
+ * Copyright 2017-2023 Nikita Shakarun
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,16 +15,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * MODIFIED FOR X2ME: replaced the Android GLSurfaceView/SurfaceHolder render
- * host with the SDL2-backed Graphics surface. Input is delivered by
- * Display.dispatchKey instead of Android MotionEvent/KeyEvent.
+ * MODIFIED FOR X2ME: key events are delivered synchronously from the SDL2
+ * host loop (postKeyPressed/postKeyReleased/postKeyRepeated) instead of an
+ * Android Handler, and repaint() draws straight into the shared screen
+ * surface.
  */
 
 package javax.microedition.lcdui;
 
 public abstract class Canvas extends Displayable {
-	public static final int KEY_POUND = 35;
-	public static final int KEY_STAR = 42;
+	public static final int KEY_UP = -1;
+	public static final int KEY_DOWN = -2;
+	public static final int KEY_LEFT = -3;
+	public static final int KEY_RIGHT = -4;
+	public static final int KEY_FIRE = -5;
+	public static final int KEY_SOFT_LEFT = -6;
+	public static final int KEY_SOFT_RIGHT = -7;
+	public static final int KEY_CLEAR = -8;
+
 	public static final int KEY_NUM0 = 48;
 	public static final int KEY_NUM1 = 49;
 	public static final int KEY_NUM2 = 50;
@@ -35,39 +43,56 @@ public abstract class Canvas extends Displayable {
 	public static final int KEY_NUM7 = 55;
 	public static final int KEY_NUM8 = 56;
 	public static final int KEY_NUM9 = 57;
-
-	public static final int KEY_UP = -1;
-	public static final int KEY_DOWN = -2;
-	public static final int KEY_LEFT = -3;
-	public static final int KEY_RIGHT = -4;
-	public static final int KEY_FIRE = -5;
-	public static final int KEY_SOFT_LEFT = -6;
-	public static final int KEY_SOFT_RIGHT = -7;
-	public static final int KEY_CLEAR = -8;
-	public static final int KEY_SEND = -10;
-	public static final int KEY_END = -11;
+	public static final int KEY_STAR = 42;
+	public static final int KEY_POUND = 35;
 
 	public static final int UP = 1;
-	public static final int LEFT = 2;
-	public static final int RIGHT = 5;
-	public static final int DOWN = 6;
-	public static final int FIRE = 8;
-	public static final int GAME_A = 9;
-	public static final int GAME_B = 10;
-	public static final int GAME_C = 11;
-	public static final int GAME_D = 12;
+	public static final int DOWN = 2;
+	public static final int LEFT = 3;
+	public static final int RIGHT = 4;
+	public static final int FIRE = 5;
+	public static final int GAME_A = 6;
+	public static final int GAME_B = 7;
+	public static final int GAME_C = 8;
+	public static final int GAME_D = 9;
 
-	private boolean fullScreenMode;
+	protected int width;
+	protected int height;
+	protected int maxHeight;
 
 	protected Canvas() {
+		width = x2me.port.Native.getScreenWidth();
+		height = x2me.port.Native.getScreenHeight();
+		maxHeight = height;
 	}
 
-	public void setFullScreenMode(boolean flag) {
-		fullScreenMode = flag;
+	protected abstract void paint(Graphics g);
+
+	public int getWidth() {
+		return width;
 	}
 
-	public boolean isFullScreenMode() {
-		return fullScreenMode;
+	public int getHeight() {
+		return height;
+	}
+
+	public boolean isDoubleBuffered() {
+		return true;
+	}
+
+	public void repaint() {
+		Display.getDisplay(null).repaint();
+	}
+
+	public void repaint(int x, int y, int width, int height) {
+		Display.getDisplay(null).repaint();
+	}
+
+	public void serviceRepaints() {
+		Display.getDisplay(null).repaint();
+	}
+
+	public void setFullScreenMode(boolean mode) {
 	}
 
 	public boolean hasPointerEvents() {
@@ -82,41 +107,38 @@ public abstract class Canvas extends Displayable {
 		return true;
 	}
 
-	public boolean isDoubleBuffered() {
-		return true;
-	}
 
-	public int getKeyCode(int gameAction) {
-		switch (gameAction) {
-			case UP: return KEY_UP;
-			case DOWN: return KEY_DOWN;
-			case LEFT: return KEY_LEFT;
-			case RIGHT: return KEY_RIGHT;
-			case FIRE: return KEY_FIRE;
-			case GAME_A: return KEY_NUM1;
-			case GAME_B: return KEY_NUM3;
-			case GAME_C: return KEY_NUM5;
-			case GAME_D: return KEY_NUM7;
-			default: return 0;
-		}
-	}
-
-	public int getGameAction(int keyCode) {
+	public static int getGameAction(int keyCode) {
 		switch (keyCode) {
-			case KEY_UP: return UP;
-			case KEY_DOWN: return DOWN;
-			case KEY_LEFT: return LEFT;
-			case KEY_RIGHT: return RIGHT;
-			case KEY_FIRE: return FIRE;
-			case KEY_NUM1: return GAME_A;
-			case KEY_NUM3: return GAME_B;
-			case KEY_NUM5: return GAME_C;
-			case KEY_NUM7: return GAME_D;
-			default: return 0;
+			case KEY_UP:
+			case KEY_NUM2:
+				return UP;
+			case KEY_DOWN:
+			case KEY_NUM8:
+				return DOWN;
+			case KEY_LEFT:
+			case KEY_NUM4:
+				return LEFT;
+			case KEY_RIGHT:
+			case KEY_NUM6:
+				return RIGHT;
+			case KEY_FIRE:
+			case KEY_NUM5:
+				return FIRE;
+			case KEY_NUM7:
+				return GAME_A;
+			case KEY_NUM9:
+				return GAME_B;
+			case KEY_STAR:
+				return GAME_C;
+			case KEY_POUND:
+				return GAME_D;
+			default:
+				return 0;
 		}
 	}
 
-	public String getKeyName(int keyCode) {
+	public static String getKeyName(int keyCode) {
 		switch (keyCode) {
 			case KEY_UP: return "UP";
 			case KEY_DOWN: return "DOWN";
@@ -126,27 +148,40 @@ public abstract class Canvas extends Displayable {
 			case KEY_SOFT_LEFT: return "SOFT_LEFT";
 			case KEY_SOFT_RIGHT: return "SOFT_RIGHT";
 			case KEY_CLEAR: return "CLEAR";
+			case KEY_STAR: return "STAR";
+			case KEY_POUND: return "POUND";
 			default:
-				if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9) {
+				if (keyCode >= 32 && keyCode < 127) {
 					return String.valueOf((char) keyCode);
 				}
-				return null;
+				return "UNKNOWN";
 		}
 	}
 
-	public void repaint() {
-		paint(new Graphics());
+	public static int getKeyCode(int gameAction) {
+		switch (gameAction) {
+			case UP:
+				return KEY_UP;
+			case DOWN:
+				return KEY_DOWN;
+			case LEFT:
+				return KEY_LEFT;
+			case RIGHT:
+				return KEY_RIGHT;
+			case FIRE:
+				return KEY_FIRE;
+			case GAME_A:
+				return KEY_NUM7;
+			case GAME_B:
+				return KEY_NUM9;
+			case GAME_C:
+				return KEY_STAR;
+			case GAME_D:
+				return KEY_POUND;
+			default:
+				return 0;
+		}
 	}
-
-	public void serviceRepaints() {
-		repaint();
-	}
-
-	void dispatchKey(int keyCode) {
-		keyPressed(keyCode);
-	}
-
-	protected abstract void paint(Graphics g);
 
 	protected void keyPressed(int keyCode) {
 	}
@@ -157,18 +192,26 @@ public abstract class Canvas extends Displayable {
 	protected void keyRepeated(int keyCode) {
 	}
 
-	protected void pointerPressed(int x, int y) {
+	/** Called by the display for every host key-down event. */
+	protected void postKeyPressed(int keyCode) {
+		keyPressed(keyCode);
 	}
 
-	protected void pointerReleased(int x, int y) {
+	/** Called by the display for every host key-up event. */
+	protected void postKeyReleased(int keyCode) {
+		keyReleased(keyCode);
 	}
 
-	protected void pointerDragged(int x, int y) {
+	/** Called by the display for every host key-repeat event. */
+	protected void postKeyRepeated(int keyCode) {
+		keyRepeated(keyCode);
 	}
 
-	protected void showNotify() {
-	}
-
-	protected void hideNotify() {
+	/**
+	 * Copies a region of an offscreen image to the display. X2ME already
+	 * presents once per frame, so this is a plain blit plus present.
+	 */
+	protected void flushBuffer(Image image, int x, int y, int width, int height) {
+		Display.getDisplay(null).flush(image, x, y, width, height);
 	}
 }

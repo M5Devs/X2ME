@@ -16,17 +16,12 @@
  * limitations under the License.
  *
  * MODIFIED FOR X2ME: the Android Bitmap/Canvas/Paint backend is replaced by a
- * software rasterizer that targets either the SDL2 framebuffer (via
- * x2me.port.Native) or a mutable Image pixel buffer.
- *
- * Phase 1 scope: solid fills, lines, rectangles, images and raw RGB blits.
- * Text, arcs, rounded rectangles and alpha gradients are tracked in
- * EXTRACTION_PLAN.md.
+ * portable software rasterizer over an ARGB int[] surface. No Android types
+ * and no per-primitive JNI calls: the finished frame is uploaded once per
+ * frame through x2me.port.Screen.
  */
 
 package javax.microedition.lcdui;
-
-import x2me.port.Native;
 
 public class Graphics {
 	public static final int HCENTER = 1;
@@ -40,7 +35,18 @@ public class Graphics {
 	public static final int SOLID = 0;
 	public static final int DOTTED = 1;
 
-	private final Image target;
+	public static final int TRANS_NONE = 0;
+	public static final int TRANS_MIRROR_ROT180 = 1;
+	public static final int TRANS_MIRROR = 2;
+	public static final int TRANS_ROT180 = 3;
+	public static final int TRANS_MIRROR_ROT270 = 4;
+	public static final int TRANS_ROT90 = 5;
+	public static final int TRANS_ROT270 = 6;
+	public static final int TRANS_MIRROR_ROT90 = 7;
+
+	private final int[] buffer;
+	private final int width;
+	private final int height;
 
 	private int color;
 	private int translateX;
@@ -52,19 +58,29 @@ public class Graphics {
 	private int strokeStyle = SOLID;
 	private Font font = Font.getDefaultFont();
 
-	Graphics() {
-		this(null);
+	Graphics(int[] buffer, int width, int height) {
+		this.buffer = buffer;
+		this.width = width;
+		this.height = height;
+		clipWidth = width;
+		clipHeight = height;
 	}
 
 	Graphics(Image image) {
-		target = image;
-		if (image != null) {
-			clipWidth = image.getWidth();
-			clipHeight = image.getHeight();
-		} else {
-			clipWidth = Native.getScreenWidth();
-			clipHeight = Native.getScreenHeight();
-		}
+		this(image.getPixelsInternal(), image.getWidth(), image.getHeight());
+	}
+
+	/** Resets the transient state before a new frame is painted. */
+	void reset() {
+		color = 0;
+		translateX = 0;
+		translateY = 0;
+		clipX = 0;
+		clipY = 0;
+		clipWidth = width;
+		clipHeight = height;
+		strokeStyle = SOLID;
+		font = Font.getDefaultFont();
 	}
 
 	public void setColor(int rgb) {
@@ -184,8 +200,11 @@ public class Graphics {
 		int y = y1 + translateY;
 		int endX = x2 + translateX;
 		int endY = y2 + translateY;
+		boolean dotted = strokeStyle == DOTTED;
 		while (true) {
-			plot(x, y, argb);
+			if (!dotted || ((x + y) & 1) == 0) {
+				plot(x, y, argb);
+			}
 			if (x == endX && y == endY) {
 				break;
 			}
@@ -215,30 +234,163 @@ public class Graphics {
 		if (width <= 0 || height <= 0) {
 			return;
 		}
-		int x0 = x + translateX;
-		int y0 = y + translateY;
-		int x1 = x0 + width;
-		int y1 = y0 + height;
+		int argb = 0xFF000000 | color;
+		int x0 = Math.max(x + translateX, clipX);
+		int y0 = Math.max(y + translateY, clipY);
+		int x1 = Math.min(x + translateX + width, clipX + clipWidth);
+		int y1 = Math.min(y + translateY + height, clipY + clipHeight);
+		x0 = Math.max(x0, 0);
+		y0 = Math.max(y0, 0);
+		x1 = Math.min(x1, width());
+		y1 = Math.min(y1, height());
+		for (int py = y0; py < y1; py++) {
+			int row = py * this.width;
+			for (int px = x0; px < x1; px++) {
+				buffer[row + px] = argb;
+			}
+		}
+	}
 
-		int cx0 = Math.max(x0, clipX);
-		int cy0 = Math.max(y0, clipY);
-		int cx1 = Math.min(x1, clipX + clipWidth);
-		int cy1 = Math.min(y1, clipY + clipHeight);
-		if (cx1 <= cx0 || cy1 <= cy0) {
+	public void drawRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {
+		if (width <= 0 || height <= 0) {
 			return;
 		}
+		int aw = Math.min(Math.abs(arcWidth), width);
+		int ah = Math.min(Math.abs(arcHeight), height);
+		if (aw == 0 || ah == 0) {
+			drawRect(x, y, width, height);
+			return;
+		}
+		int rx = aw / 2;
+		int ry = ah / 2;
+		drawLine(x + rx, y, x + width - rx - 1, y);
+		drawLine(x + rx, y + height - 1, x + width - rx - 1, y + height - 1);
+		drawLine(x, y + ry, x, y + height - ry - 1);
+		drawLine(x + width - 1, y + ry, x + width - 1, y + height - ry - 1);
+		drawArc(x, y, 2 * rx, 2 * ry, 90, 90);
+		drawArc(x + width - 2 * rx, y, 2 * rx, 2 * ry, 0, 90);
+		drawArc(x + width - 2 * rx, y + height - 2 * ry, 2 * rx, 2 * ry, 270, 90);
+		drawArc(x, y + height - 2 * ry, 2 * rx, 2 * ry, 180, 90);
+	}
 
+	public void fillRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {
+		if (width <= 0 || height <= 0) {
+			return;
+		}
+		int aw = Math.min(Math.abs(arcWidth), width);
+		int ah = Math.min(Math.abs(arcHeight), height);
+		if (aw == 0 || ah == 0) {
+			fillRect(x, y, width, height);
+			return;
+		}
+		int rx = aw / 2;
+		int ry = ah / 2;
 		int argb = 0xFF000000 | color;
-		if (target == null) {
-			Native.fillRect(cx0, cy0, cx1 - cx0, cy1 - cy0, argb);
-		} else {
-			int[] pixels = target.getPixelsInternal();
-			int stride = target.getWidth();
-			for (int py = cy0; py < cy1; py++) {
-				int row = py * stride;
-				for (int px = cx0; px < cx1; px++) {
-					pixels[row + px] = argb;
+		int cxLeft = x + rx;
+		int cxRight = x + width - rx - 1;
+		int cyTop = y + ry;
+		int cyBottom = y + height - ry - 1;
+		long rx2 = (long) rx * rx;
+		long ry2 = (long) ry * ry;
+		long limit = rx2 * ry2;
+		for (int py = y; py < y + height; py++) {
+			int ty = py + translateY;
+			if (ty < clipY || ty >= clipY + clipHeight || ty < 0 || ty >= height()) {
+				continue;
+			}
+			int row = ty * this.width;
+			for (int px = x; px < x + width; px++) {
+				int tx = px + translateX;
+				if (tx < clipX || tx >= clipX + clipWidth || tx < 0 || tx >= width()) {
+					continue;
 				}
+				boolean inside;
+				if (px >= cxLeft && px <= cxRight) {
+					inside = true;
+				} else if (py >= cyTop && py <= cyBottom) {
+					inside = true;
+				} else {
+					long dx = px < cxLeft ? cxLeft - px : px - cxRight;
+					long dy = py < cyTop ? cyTop - py : py - cyBottom;
+					inside = dx * dx * ry2 + dy * dy * rx2 <= limit;
+				}
+				if (inside) {
+					buffer[row + tx] = argb;
+				}
+			}
+		}
+	}
+
+	public void drawArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
+		if (width <= 0 || height <= 0 || arcAngle == 0) {
+			return;
+		}
+		int steps = Math.max(4, Math.abs(arcAngle) / 3);
+		double cx = x + translateX + width / 2.0;
+		double cy = y + translateY + height / 2.0;
+		double rx = width / 2.0;
+		double ry = height / 2.0;
+		int prevX = 0;
+		int prevY = 0;
+		for (int i = 0; i <= steps; i++) {
+			double angle = Math.toRadians(startAngle + (double) arcAngle * i / steps);
+			int px = (int) Math.round(cx + rx * Math.cos(angle));
+			int py = (int) Math.round(cy - ry * Math.sin(angle));
+			if (i > 0) {
+				drawLineRaw(prevX, prevY, px, py, 0xFF000000 | color);
+			}
+			prevX = px;
+			prevY = py;
+		}
+	}
+
+	public void fillArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
+		if (width <= 0 || height <= 0 || arcAngle == 0) {
+			return;
+		}
+		int steps = Math.max(8, Math.abs(arcAngle));
+		double cx = x + translateX + width / 2.0;
+		double cy = y + translateY + height / 2.0;
+		double rx = width / 2.0;
+		double ry = height / 2.0;
+		int argb = 0xFF000000 | color;
+		int centerX = (int) Math.round(cx);
+		int centerY = (int) Math.round(cy);
+		for (int i = 0; i <= steps; i++) {
+			double angle = Math.toRadians(startAngle + (double) arcAngle * i / steps);
+			int px = (int) Math.round(cx + rx * Math.cos(angle));
+			int py = (int) Math.round(cy - ry * Math.sin(angle));
+			drawLineRaw(centerX, centerY, px, py, argb);
+		}
+	}
+
+	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {
+		int argb = 0xFF000000 | color;
+		int minY = Math.min(y1, Math.min(y2, y3));
+		int maxY = Math.max(y1, Math.max(y2, y3));
+		for (int y = minY; y <= maxY; y++) {
+			int xa = Integer.MAX_VALUE;
+			int xb = Integer.MIN_VALUE;
+			int[] xs = new int[3];
+			int[] ys = new int[3];
+			xs[0] = x1; ys[0] = y1;
+			xs[1] = x2; ys[1] = y2;
+			xs[2] = x3; ys[2] = y3;
+			for (int i = 0; i < 3; i++) {
+				int j = (i + 1) % 3;
+				if ((ys[i] <= y && ys[j] >= y) || (ys[j] <= y && ys[i] >= y)) {
+					if (ys[i] == ys[j]) {
+						xa = Math.min(xa, Math.min(xs[i], xs[j]));
+						xb = Math.max(xb, Math.max(xs[i], xs[j]));
+					} else {
+						int x = xs[i] + (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]);
+						xa = Math.min(xa, x);
+						xb = Math.max(xb, x);
+					}
+				}
+			}
+			if (xa <= xb) {
+				drawLineRaw(xa + translateX, y + translateY, xb + translateX, y + translateY, argb);
 			}
 		}
 	}
@@ -247,86 +399,151 @@ public class Graphics {
 		if (image == null) {
 			throw new NullPointerException();
 		}
-		int w = image.getWidth();
-		int h = image.getHeight();
-		int dx = x + translateX;
-		int dy = y + translateY;
+		drawRegion(image, 0, 0, image.getWidth(), image.getHeight(), TRANS_NONE, x, y, anchor);
+	}
 
-		if ((anchor & RIGHT) != 0) {
-			dx -= w;
-		} else if ((anchor & HCENTER) != 0) {
-			dx -= w / 2;
+	public void drawRegion(Image src, int xSrc, int ySrc, int width, int height,
+	                       int transform, int xDest, int yDest, int anchor) {
+		if (src == null) {
+			throw new NullPointerException();
 		}
-		if ((anchor & BOTTOM) != 0) {
-			dy -= h;
-		} else if ((anchor & VCENTER) != 0) {
-			dy -= h / 2;
+		if (width <= 0 || height <= 0) {
+			return;
 		}
+		boolean swap = transform == TRANS_ROT90 || transform == TRANS_ROT270
+				|| transform == TRANS_MIRROR_ROT90 || transform == TRANS_MIRROR_ROT270;
+		int tw = swap ? height : width;
+		int th = swap ? width : height;
+		int dx = anchorX(xDest + translateX, tw, anchor);
+		int dy = anchorY(yDest + translateY, th, anchor);
 
-		if (target == null) {
-			Native.drawRGB(image.getPixelsInternal(), 0, w, dx, dy, w, h, true);
-		} else {
-			drawRGB(image.getPixelsInternal(), 0, w, dx, dy, w, h, true);
+		int x0 = Math.max(dx, clipX);
+		int y0 = Math.max(dy, clipY);
+		int x1 = Math.min(dx + tw, clipX + clipWidth);
+		int y1 = Math.min(dy + th, clipY + clipHeight);
+		x0 = Math.max(x0, 0);
+		y0 = Math.max(y0, 0);
+		x1 = Math.min(x1, width());
+		y1 = Math.min(y1, height());
+
+		int[] srcPixels = src.getPixelsInternal();
+		int srcWidth = src.getWidth();
+		int srcHeight = src.getHeight();
+		for (int py = y0; py < y1; py++) {
+			int j = py - dy;
+			int row = py * this.width;
+			for (int px = x0; px < x1; px++) {
+				int i = px - dx;
+				int sx;
+				int sy;
+				switch (transform) {
+					case TRANS_MIRROR_ROT180: sx = i; sy = height - 1 - j; break;
+					case TRANS_MIRROR: sx = width - 1 - i; sy = j; break;
+					case TRANS_ROT180: sx = width - 1 - i; sy = height - 1 - j; break;
+					case TRANS_MIRROR_ROT270: sx = j; sy = i; break;
+					case TRANS_ROT90: sx = j; sy = height - 1 - i; break;
+					case TRANS_ROT270: sx = width - 1 - j; sy = i; break;
+					case TRANS_MIRROR_ROT90: sx = width - 1 - j; sy = height - 1 - i; break;
+					default: sx = i; sy = j; break;
+				}
+				int sxp = xSrc + sx;
+				int syp = ySrc + sy;
+				if (sxp < 0 || syp < 0 || sxp >= srcWidth || syp >= srcHeight) {
+					continue;
+				}
+				int srcColor = srcPixels[syp * srcWidth + sxp];
+				int alpha = (srcColor >>> 24) & 0xFF;
+				if (alpha == 0) {
+					continue;
+				}
+				int dstIndex = row + px;
+				if (alpha == 0xFF) {
+					buffer[dstIndex] = 0xFF000000 | srcColor;
+				} else {
+					buffer[dstIndex] = blend(buffer[dstIndex], srcColor, alpha);
+				}
+			}
 		}
 	}
 
 	public void drawRGB(int[] rgbData, int offset, int scanlength,
 	                    int x, int y, int width, int height, boolean processAlpha) {
+		if (rgbData == null) {
+			throw new NullPointerException();
+		}
 		int dx = x + translateX;
 		int dy = y + translateY;
-
-		if (target == null) {
-			Native.drawRGB(rgbData, offset, scanlength, dx, dy, width, height, processAlpha);
-			return;
-		}
-
-		int[] pixels = target.getPixelsInternal();
-		int stride = target.getWidth();
 		for (int row = 0; row < height; row++) {
 			int py = dy + row;
-			if (py < clipY || py >= clipY + clipHeight || py < 0 || py >= target.getHeight()) {
+			if (py < clipY || py >= clipY + clipHeight || py < 0 || py >= height()) {
 				continue;
 			}
-			int src = offset + row * scanlength;
+			int dstRow = py * this.width;
+			int srcRow = offset + row * scanlength;
 			for (int col = 0; col < width; col++) {
 				int px = dx + col;
-				if (px < clipX || px >= clipX + clipWidth || px < 0 || px >= stride) {
+				if (px < clipX || px >= clipX + clipWidth || px < 0 || px >= width()) {
 					continue;
 				}
-				int srcColor = rgbData[src + col];
+				int srcColor = rgbData[srcRow + col];
 				if (processAlpha) {
 					int alpha = (srcColor >>> 24) & 0xFF;
 					if (alpha == 0) {
 						continue;
 					}
 					if (alpha != 0xFF) {
-						srcColor = blend(pixels[py * stride + px], srcColor, alpha);
+						srcColor = blend(buffer[dstRow + px], srcColor, alpha);
 					}
 				} else {
 					srcColor |= 0xFF000000;
 				}
-				pixels[py * stride + px] = srcColor;
+				buffer[dstRow + px] = srcColor;
 			}
 		}
 	}
 
 	public void getPixels(int[] pixels, int offset, int stride,
 	                      int x, int y, int width, int height) {
-		if (target == null) {
-			throw new IllegalStateException("getPixels is only available on Image graphics");
-		}
-		int[] src = target.getPixelsInternal();
-		int srcStride = target.getWidth();
-		int srcX = x + translateX;
-		int srcY = y + translateY;
+		int x0 = x + translateX;
+		int y0 = y + translateY;
 		for (int row = 0; row < height; row++) {
-			System.arraycopy(src, (srcY + row) * srcStride + srcX,
+			System.arraycopy(buffer, (y0 + row) * this.width + x0,
 					pixels, offset + row * stride, width);
 		}
 	}
 
 	public void drawString(String text, int x, int y, int anchor) {
-		// TODO(phase 2): glyph rasterizer backed by the port layer.
+		if (text == null) {
+			throw new NullPointerException();
+		}
+		int scale = font.getScale();
+		int advance = font.charWidth('M');
+		int textWidth = advance * text.length();
+		int textHeight = font.getHeight();
+		int x0 = x + translateX;
+		int y0 = y + translateY;
+		if ((anchor & RIGHT) != 0) {
+			x0 -= textWidth;
+		} else if ((anchor & HCENTER) != 0) {
+			x0 -= textWidth / 2;
+		}
+		if ((anchor & BOTTOM) != 0) {
+			y0 -= textHeight;
+		} else if ((anchor & VCENTER) != 0) {
+			y0 -= textHeight / 2;
+		} else if ((anchor & BASELINE) != 0) {
+			y0 -= font.getBaselinePosition();
+		}
+		int argb = 0xFF000000 | color;
+		int px = x0;
+		for (int i = 0; i < text.length(); i++) {
+			drawGlyph(text.charAt(i), px, y0, scale, argb);
+			px += advance;
+		}
+		if (font.isUnderlined() && text.length() > 0) {
+			fillRect(x0 - translateX, y0 - translateY + font.getBaselinePosition() + 1,
+					textWidth, Math.max(1, scale));
+		}
 	}
 
 	public void drawChar(char character, int x, int y, int anchor) {
@@ -341,21 +558,103 @@ public class Graphics {
 		drawString(str.substring(offset, offset + len), x, y, anchor);
 	}
 
+	private void drawGlyph(int ch, int x, int y, int scale, int argb) {
+		boolean bold = font.isBold();
+		boolean italic = font.isItalic();
+		for (int row = 0; row < BitmapFont.GLYPH_HEIGHT; row++) {
+			int bits = BitmapFont.row(ch, row);
+			if (bits == 0) {
+				continue;
+			}
+			int shift = italic ? (BitmapFont.GLYPH_HEIGHT - 1 - row) / 3 : 0;
+			for (int col = 0; col < BitmapFont.GLYPH_WIDTH; col++) {
+				if ((bits & (1 << col)) == 0) {
+					continue;
+				}
+				int px = x + (col + shift) * scale;
+				int py = y + row * scale;
+				fillScaled(px, py, scale, argb);
+				if (bold) {
+					fillScaled(px + 1, py, scale, argb);
+				}
+			}
+		}
+	}
+
+	private void fillScaled(int x, int y, int scale, int argb) {
+		if (scale == 1) {
+			plot(x, y, argb);
+			return;
+		}
+		for (int dy = 0; dy < scale; dy++) {
+			for (int dx = 0; dx < scale; dx++) {
+				plot(x + dx, y + dy, argb);
+			}
+		}
+	}
+
+	private int anchorX(int x, int objectWidth, int anchor) {
+		if ((anchor & RIGHT) != 0) {
+			return x - objectWidth;
+		}
+		if ((anchor & HCENTER) != 0) {
+			return x - objectWidth / 2;
+		}
+		return x;
+	}
+
+	private int anchorY(int y, int objectHeight, int anchor) {
+		if ((anchor & BOTTOM) != 0) {
+			return y - objectHeight;
+		}
+		if ((anchor & VCENTER) != 0) {
+			return y - objectHeight / 2;
+		}
+		if ((anchor & BASELINE) != 0) {
+			return y - font.getBaselinePosition();
+		}
+		return y;
+	}
+
+	private void drawLineRaw(int x1, int y1, int x2, int y2, int argb) {
+		int dx = Math.abs(x2 - x1);
+		int dy = Math.abs(y2 - y1);
+		int sx = x1 < x2 ? 1 : -1;
+		int sy = y1 < y2 ? 1 : -1;
+		int err = dx - dy;
+		while (true) {
+			plot(x1, y1, argb);
+			if (x1 == x2 && y1 == y2) {
+				break;
+			}
+			int e2 = err * 2;
+			if (e2 > -dy) {
+				err -= dy;
+				x1 += sx;
+			}
+			if (e2 < dx) {
+				err += dx;
+				y1 += sy;
+			}
+		}
+	}
+
 	private void plot(int x, int y, int argb) {
 		if (x < clipX || y < clipY || x >= clipX + clipWidth || y >= clipY + clipHeight) {
 			return;
 		}
-		if (target == null) {
-			if (x < 0 || y < 0 || x >= Native.getScreenWidth() || y >= Native.getScreenHeight()) {
-				return;
-			}
-			Native.fillRect(x, y, 1, 1, argb);
-		} else {
-			if (x < 0 || y < 0 || x >= target.getWidth() || y >= target.getHeight()) {
-				return;
-			}
-			target.getPixelsInternal()[y * target.getWidth() + x] = argb;
+		if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
+			return;
 		}
+		buffer[y * this.width + x] = argb;
+	}
+
+	private int width() {
+		return this.width;
+	}
+
+	private int height() {
+		return this.height;
 	}
 
 	private static int blend(int dst, int src, int alpha) {

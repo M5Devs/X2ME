@@ -1,0 +1,9 @@
+MIDlet-Name: X2ME Phase2 Test
+MIDlet-Version: 1.0
+MIDlet-Vendor: X2ME
+MIDlet-1: Phase 2 Test, /icon.png, test.Phase2Midlet
+MIDlet-Icon: /icon.png
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+MIDlet-Jar-URL: phase2.jar
+MIDlet-Jar-Size: 0

@@ -1,0 +1,140 @@
+/*
+ * Copyright 2017-2018 Nikita Shakarun
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * MODIFIED FOR X2ME: adapted to the portable Canvas (no Android View) and
+ * the synchronous SDL2 key delivery.
+ */
+
+package javax.microedition.lcdui.game;
+
+import javax.microedition.lcdui.Canvas;
+import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
+
+public class GameCanvas extends Canvas {
+
+	public static final int UP_PRESSED = 1 << Canvas.UP;
+	public static final int DOWN_PRESSED = 1 << Canvas.DOWN;
+	public static final int LEFT_PRESSED = 1 << Canvas.LEFT;
+	public static final int RIGHT_PRESSED = 1 << Canvas.RIGHT;
+	public static final int FIRE_PRESSED = 1 << Canvas.FIRE;
+	public static final int GAME_A_PRESSED = 1 << Canvas.GAME_A;
+	public static final int GAME_B_PRESSED = 1 << Canvas.GAME_B;
+	public static final int GAME_C_PRESSED = 1 << Canvas.GAME_C;
+	public static final int GAME_D_PRESSED = 1 << Canvas.GAME_D;
+
+	private final Image image;
+	private final boolean suppressCommands;
+
+	private int keyState;
+	private int currentKeyState;
+
+	public GameCanvas(boolean suppressCommands) {
+		super();
+		this.suppressCommands = suppressCommands;
+		image = Image.createImage(width, maxHeight);
+	}
+
+	@Override
+	public void paint(Graphics g) {
+		g.drawImage(image, 0, 0, Graphics.LEFT | Graphics.TOP);
+	}
+
+	private int convertGameKeyCode(int keyCode) {
+		switch (keyCode) {
+			case KEY_LEFT:
+			case KEY_NUM4:
+				return LEFT_PRESSED;
+			case KEY_UP:
+			case KEY_NUM2:
+				return UP_PRESSED;
+			case KEY_RIGHT:
+			case KEY_NUM6:
+				return RIGHT_PRESSED;
+			case KEY_DOWN:
+			case KEY_NUM8:
+				return DOWN_PRESSED;
+			case KEY_FIRE:
+			case KEY_NUM5:
+				return FIRE_PRESSED;
+			case KEY_NUM7:
+				return GAME_A_PRESSED;
+			case KEY_NUM9:
+				return GAME_B_PRESSED;
+			case KEY_STAR:
+				return GAME_C_PRESSED;
+			case KEY_POUND:
+				return GAME_D_PRESSED;
+			default:
+				return 0;
+		}
+	}
+
+	@Override
+	protected void postKeyPressed(int keyCode) {
+		if (setKeyStates(keyCode)) {
+			return;
+		}
+		super.postKeyPressed(keyCode);
+	}
+
+	@Override
+	protected void postKeyRepeated(int keyCode) {
+		if (setKeyStates(keyCode)) {
+			return;
+		}
+		super.postKeyRepeated(keyCode);
+	}
+
+	@Override
+	protected void postKeyReleased(int keyCode) {
+		int code = convertGameKeyCode(keyCode);
+		if (code != 0) {
+			currentKeyState &= ~code;
+			if (suppressCommands) {
+				return;
+			}
+		}
+		super.postKeyReleased(keyCode);
+	}
+
+	private boolean setKeyStates(int keyCode) {
+		int code = convertGameKeyCode(keyCode);
+		if (code == 0) {
+			return false;
+		}
+		this.keyState |= code;
+		this.currentKeyState |= code;
+		return suppressCommands;
+	}
+
+	public int getKeyStates() {
+		int keyStates = isShown() ? this.keyState | this.currentKeyState : 0;
+		this.keyState = 0;
+		return keyStates;
+	}
+
+	public Graphics getGraphics() {
+		return image.getGraphics();
+	}
+
+	public void flushGraphics() {
+		flushGraphics(0, 0, width, height);
+	}
+
+	public void flushGraphics(int x, int y, int width, int height) {
+		flushBuffer(image, x, y, width, height);
+	}
+}

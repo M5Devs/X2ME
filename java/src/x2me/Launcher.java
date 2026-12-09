@@ -10,47 +10,119 @@
 
 package x2me;
 
+import java.util.Hashtable;
+
 import javax.microedition.lcdui.Display;
 import javax.microedition.midlet.MIDlet;
 
 import x2me.port.Native;
+import x2me.suite.MidletInfo;
+import x2me.suite.SuiteContext;
+import x2me.suite.SuiteInfo;
+import x2me.suite.SuiteLoader;
 
 /**
- * PoC entry point. The host calls main(); this class owns the frame loop so
- * that input dispatch and painting stay on one thread, which matches the
- * single-threaded miniJVM embedding model used in phase 1.
+ * Entry point called by the native host. Arguments: suite jar, jad, MIDlet
+ * selector, fps. An empty jar runs the built-in PoC MIDlet.
  */
 public final class Launcher {
-	private static final int FRAME_DELAY_MS = 16;
-
 	private Launcher() {
 	}
 
 	public static void main(String[] args) throws Exception {
-		String midletClass = args.length > 0 ? args[0] : "com.example.poc.PocMidlet";
-		Native.log("X2ME: launching " + midletClass);
+		String jarPath = arg(args, 0);
+		String jadPath = arg(args, 1);
+		String selector = arg(args, 2);
+		int fps = parseInt(arg(args, 3), 60);
 
-		MIDlet midlet = (MIDlet) Class.forName(midletClass).newInstance();
-		midlet.startApp();
 
-		Display display = Display.getDisplay(midlet);
-		long frames = 0;
-		while (Native.pumpEvents() == 0) {
-			int key;
-			while ((key = Native.pollKey()) != 0) {
-				display.dispatchKey(key);
-			}
-			display.repaint();
-			Native.present();
-			frames++;
-			if (display.isQuitRequested()) {
-				break;
-			}
-			Thread.sleep(FRAME_DELAY_MS);
+		SuiteInfo suite = null;
+		MIDlet midlet;
+		if (jarPath.length() > 0) {
+			suite = SuiteLoader.load(jarPath, jadPath);
+			SuiteContext.setSuite(suite);
+			Hashtable properties = suite.getProperties();
+			putDefault(properties, "microedition.configuration", "CLDC-1.1");
+			putDefault(properties, "microedition.profiles", "MIDP-2.0");
+			putDefault(properties, "microedition.platform", "X2ME");
+			putDefault(properties, "microedition.encoding", "UTF-8");
+			putDefault(properties, "microedition.locale", "en-US");
+			putDefault(properties, "microedition.media.version", "1.1");
+			putDefault(properties, "microedition.io.file.FileConnection.version", "1.0");
+			MIDlet.initProps(properties);
+
+			MidletInfo info = suite.select(selector);
+			Native.log("suite: " + suite.getName() + " " + suite.getVersion()
+					+ " by " + suite.getVendor());
+			Native.log("MIDlet-" + (suite.getMidletCount()) + " entries, running "
+					+ info.name + " -> " + info.className);
+			Native.setTitle(suite.getName());
+			midlet = (MIDlet) Class.forName(info.className).newInstance();
+		} else {
+			SuiteContext.setSuite(null);
+			midlet = new com.example.poc.PocMidlet();
 		}
 
-		Native.log("X2ME: frame loop finished after " + frames + " frames");
-		midlet.destroyApp(true);
-		Native.quit();
+		Display display = Display.getDisplay(midlet);
+		midlet.startApp();
+		if (display.getCurrent() == null) {
+			throw new IllegalStateException("MIDlet did not set a Displayable in startApp()");
+		}
+
+		runLoop(display, fps);
+
+		try {
+			midlet.destroyApp(true);
+		} catch (Throwable t) {
+			Native.log("destroyApp failed: " + t);
+		}
+		if (suite != null) {
+			suite.close();
+		}
+	}
+
+	private static void runLoop(Display display, int fps) {
+		long frameMillis = Math.max(1, 1000 / Math.max(1, fps));
+		long next = Native.getTicks();
+		while (Native.pumpEvents() == 0 && !display.isQuitRequested()) {
+			int packed;
+			while ((packed = Native.pollKeyEvent()) != 0) {
+				int type = (packed >>> 24) & 0xFF;
+				int code = packed & 0xFFFFFF;
+				if (code >= 0x800000) {
+					code -= 0x1000000;
+				}
+				display.dispatchKeyEvent(type, code);
+			}
+			display.repaint();
+			next += frameMillis;
+			long now = Native.getTicks();
+			if (next > now) {
+				try {
+					Thread.sleep(next - now);
+				} catch (InterruptedException ignored) {
+				}
+			} else {
+				next = now;
+			}
+		}
+	}
+
+	private static void putDefault(Hashtable properties, String key, String value) {
+		if (!properties.containsKey(key)) {
+			properties.put(key, value);
+		}
+	}
+
+	private static String arg(String[] args, int index) {
+		return args != null && index < args.length && args[index] != null ? args[index] : "";
+	}
+
+	private static int parseInt(String value, int fallback) {
+		try {
+			return Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			return fallback;
+		}
 	}
 }

@@ -21,10 +21,28 @@ struct SDL_Texture;
 
 namespace x2me {
 
+enum KeyEventType {
+	kKeyDown = 1,
+	kKeyUp = 2,
+	kKeyRepeat = 3,
+};
+
+struct KeyEvent {
+	int type;
+	int code;
+};
+
+struct InjectedKey {
+	int frame;
+	int type;
+	int code;
+};
+
 /**
- * SDL2 host: owns the window, the ARGB framebuffer and the input queue.
- * The framebuffer is always maintained in system memory so the emulator can
- * run headless (SDL_VIDEODRIVER=dummy) and dump frames in CI.
+ * SDL2 host: window, texture presentation, input queue and the last
+ * presented ARGB frame. All rendering happens in the Java rasterizer; the
+ * host only uploads the finished buffer, so a headless CI run
+ * (SDL_VIDEODRIVER=dummy) exercises the same code path.
  */
 class Host {
 public:
@@ -36,32 +54,34 @@ public:
 
 	/** Pumps SDL events. Returns 1 when the app should exit. */
 	int pump();
-	void present();
-
-	void fillRect(int x, int y, int w, int h, uint32_t argb);
-	void drawLine(int x1, int y1, int x2, int y2, uint32_t argb);
-	void drawRGB(const int32_t* src, int offset, int scanlength,
-	             int x, int y, int w, int h, bool processAlpha);
+	void present(const int32_t* pixels, int width, int height);
 
 	int width() const { return width_; }
 	int height() const { return height_; }
 	uint64_t ticks() const;
-	int takeKey();
+	int takeKey(KeyEvent& out);
 	void requestQuit() { quit_ = true; }
 	void setMaxFrames(int frames) { max_frames_ = frames; }
+	void setTitle(const std::string& title);
+	void addInjectedKey(int frame, int type, int code);
+	void vibrate(int ms);
 
 	void saveScreenshot(const std::string& path) const;
 	uint64_t frameHash() const;
 	uint32_t nonBackgroundPixels() const;
+	int frameCount() const { return frame_count_; }
 
 private:
-	void blitPixel(int x, int y, uint32_t argb);
+	void queueKey(int type, int code);
+	void injectDueKeys();
 
 	SDL_Window* window_ = nullptr;
 	SDL_Renderer* renderer_ = nullptr;
 	SDL_Texture* texture_ = nullptr;
 	std::vector<uint32_t> framebuffer_;
-	std::deque<int> keys_;
+	std::deque<KeyEvent> keys_;
+	std::vector<InjectedKey> injected_;
+	size_t next_injected_ = 0;
 	int width_ = 0;
 	int height_ = 0;
 	bool quit_ = false;

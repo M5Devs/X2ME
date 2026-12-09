@@ -12,6 +12,7 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,7 +20,7 @@
 namespace x2me {
 namespace {
 
-constexpr int kBackground = 0xFF202020;
+constexpr uint32_t kBackground = 0xFF000000;
 
 int keyToJ2me(SDL_Keycode sym)
 {
@@ -32,12 +33,21 @@ int keyToJ2me(SDL_Keycode sym)
 	case SDLK_RETURN:
 	case SDLK_KP_ENTER: return -5; // Canvas.KEY_FIRE
 	case SDLK_BACKSPACE: return -8; // Canvas.KEY_CLEAR
-	case SDLK_F1: return -6;      // Canvas.KEY_SOFT_LEFT
-	case SDLK_F2: return -7;      // Canvas.KEY_SOFT_RIGHT
+	case SDLK_F1:
+	case SDLK_z: return -6;       // Canvas.KEY_SOFT_LEFT
+	case SDLK_F2:
+	case SDLK_x: return -7;       // Canvas.KEY_SOFT_RIGHT
+	case SDLK_ASTERISK:
+	case SDLK_KP_MULTIPLY: return 42; // Canvas.KEY_STAR
+	case SDLK_HASH:
+	case SDLK_KP_DIVIDE: return 35;   // Canvas.KEY_POUND
 	default: break;
 	}
 	if (sym >= SDLK_0 && sym <= SDLK_9) {
 		return static_cast<int>(sym); // ASCII '0'..'9'
+	}
+	if (sym >= SDLK_KP_0 && sym <= SDLK_KP_9) {
+		return '0' + static_cast<int>(sym - SDLK_KP_0);
 	}
 	return 0;
 }
@@ -69,10 +79,8 @@ bool Host::init(int width, int height, const std::string& title)
 		return false;
 	}
 
-	// SDL_Renderer maps to OpenGL on desktop and WebGL (GLES2) under Emscripten.
-	// Headless CI (dummy video driver) has no renderer; the framebuffer still works.
-	renderer_ = SDL_CreateRenderer(window_, -1,
-	                               SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	// Pacing is owned by the Java frame loop, so no PRESENTVSYNC here.
+	renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED);
 	if (renderer_ == nullptr) {
 		renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
 	}
@@ -85,7 +93,7 @@ bool Host::init(int width, int height, const std::string& title)
 			std::fprintf(stderr, "[X2ME] SDL_CreateTexture failed: %s\n", SDL_GetError());
 		}
 	} else {
-		std::fprintf(stderr, "[X2ME] no SDL renderer (%s); running headless framebuffer only\n",
+		std::fprintf(stderr, "[X2ME] no SDL renderer (%s); headless framebuffer only\n",
 		             SDL_GetError());
 	}
 
@@ -116,6 +124,25 @@ void Host::shutdown()
 	SDL_Quit();
 }
 
+void Host::queueKey(int type, int code)
+{
+	if (code != 0) {
+		keys_.push_back({type, code});
+	}
+}
+
+void Host::injectDueKeys()
+{
+	while (next_injected_ < injected_.size()) {
+		const InjectedKey& key = injected_[next_injected_];
+		if (key.frame > frame_count_) {
+			break;
+		}
+		queueKey(key.type, key.code);
+		next_injected_++;
+	}
+}
+
 int Host::pump()
 {
 	SDL_Event event;
@@ -130,23 +157,35 @@ int Host::pump()
 				break;
 			}
 			int code = keyToJ2me(event.key.keysym.sym);
-			if (code != 0) {
-				keys_.push_back(code);
-			}
+			queueKey(event.key.repeat ? kKeyRepeat : kKeyDown, code);
+			break;
+		}
+		case SDL_KEYUP: {
+			int code = keyToJ2me(event.key.keysym.sym);
+			queueKey(kKeyUp, code);
 			break;
 		}
 		default:
 			break;
 		}
 	}
+
+	injectDueKeys();
+
 	if (max_frames_ > 0 && frame_count_ >= max_frames_) {
 		quit_ = true;
 	}
 	return quit_ ? 1 : 0;
 }
 
-void Host::present()
+void Host::present(const int32_t* pixels, int width, int height)
 {
+	if (pixels == nullptr || width != width_ || height != height_) {
+		std::fprintf(stderr, "[X2ME] present size mismatch: %dx%d vs %dx%d\n",
+		             width, height, width_, height_);
+		return;
+	}
+	std::memcpy(framebuffer_.data(), pixels, static_cast<size_t>(width) * height * 4);
 	if (renderer_ != nullptr && texture_ != nullptr) {
 		SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4);
 		SDL_RenderClear(renderer_);
@@ -156,102 +195,40 @@ void Host::present()
 	frame_count_++;
 }
 
-void Host::fillRect(int x, int y, int w, int h, uint32_t argb)
-{
-	int x0 = x < 0 ? 0 : x;
-	int y0 = y < 0 ? 0 : y;
-	int x1 = x + w > width_ ? width_ : x + w;
-	int y1 = y + h > height_ ? height_ : y + h;
-	for (int py = y0; py < y1; py++) {
-		uint32_t* row = framebuffer_.data() + static_cast<size_t>(py) * width_;
-		for (int px = x0; px < x1; px++) {
-			row[px] = argb;
-		}
-	}
-}
-
-void Host::blitPixel(int x, int y, uint32_t argb)
-{
-	if (x < 0 || y < 0 || x >= width_ || y >= height_) {
-		return;
-	}
-	framebuffer_[static_cast<size_t>(y) * width_ + x] = argb;
-}
-
-void Host::drawLine(int x1, int y1, int x2, int y2, uint32_t argb)
-{
-	int dx = std::abs(x2 - x1);
-	int dy = std::abs(y2 - y1);
-	int sx = x1 < x2 ? 1 : -1;
-	int sy = y1 < y2 ? 1 : -1;
-	int err = dx - dy;
-	for (;;) {
-		blitPixel(x1, y1, argb);
-		if (x1 == x2 && y1 == y2) {
-			break;
-		}
-		int e2 = err * 2;
-		if (e2 > -dy) {
-			err -= dy;
-			x1 += sx;
-		}
-		if (e2 < dx) {
-			err += dx;
-			y1 += sy;
-		}
-	}
-}
-
-void Host::drawRGB(const int32_t* src, int offset, int scanlength,
-                   int x, int y, int w, int h, bool processAlpha)
-{
-	for (int row = 0; row < h; row++) {
-		int py = y + row;
-		if (py < 0 || py >= height_) {
-			continue;
-		}
-		uint32_t* dst = framebuffer_.data() + static_cast<size_t>(py) * width_;
-		const int32_t* line = src + offset + static_cast<size_t>(row) * scanlength;
-		for (int col = 0; col < w; col++) {
-			int px = x + col;
-			if (px < 0 || px >= width_) {
-				continue;
-			}
-			uint32_t color = static_cast<uint32_t>(line[col]);
-			if (processAlpha) {
-				uint32_t alpha = color >> 24;
-				if (alpha == 0) {
-					continue;
-				}
-				if (alpha != 0xFF) {
-					uint32_t d = dst[px];
-					uint32_t inv = 255 - alpha;
-					uint32_t r = ((((color >> 16) & 0xFF) * alpha) + (((d >> 16) & 0xFF) * inv)) / 255;
-					uint32_t g = ((((color >> 8) & 0xFF) * alpha) + (((d >> 8) & 0xFF) * inv)) / 255;
-					uint32_t b = (((color & 0xFF) * alpha) + ((d & 0xFF) * inv)) / 255;
-					color = 0xFF000000u | (r << 16) | (g << 8) | b;
-				}
-			} else {
-				color |= 0xFF000000u;
-			}
-			dst[px] = color;
-		}
-	}
-}
-
 uint64_t Host::ticks() const
 {
 	return SDL_GetTicks64();
 }
 
-int Host::takeKey()
+int Host::takeKey(KeyEvent& out)
 {
 	if (keys_.empty()) {
 		return 0;
 	}
-	int key = keys_.front();
+	out = keys_.front();
 	keys_.pop_front();
-	return key;
+	return 1;
+}
+
+void Host::setTitle(const std::string& title)
+{
+	if (window_ != nullptr) {
+		SDL_SetWindowTitle(window_, title.c_str());
+	}
+}
+
+void Host::addInjectedKey(int frame, int type, int code)
+{
+	injected_.push_back({frame, type, code});
+	std::stable_sort(injected_.begin(), injected_.end(),
+	                 [](const InjectedKey& a, const InjectedKey& b) {
+		                 return a.frame < b.frame;
+	                 });
+}
+
+void Host::vibrate(int ms)
+{
+	std::printf("[X2ME] vibrate(%d ms) requested (no-op on desktop)\n", ms);
 }
 
 void Host::saveScreenshot(const std::string& path) const
@@ -288,7 +265,7 @@ uint32_t Host::nonBackgroundPixels() const
 {
 	uint32_t count = 0;
 	for (uint32_t pixel : framebuffer_) {
-		if ((pixel & 0x00FFFFFFu) != (static_cast<uint32_t>(kBackground) & 0x00FFFFFFu)) {
+		if ((pixel & 0x00FFFFFFu) != (kBackground & 0x00FFFFFFu)) {
 			count++;
 		}
 	}

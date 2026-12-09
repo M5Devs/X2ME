@@ -11,7 +11,7 @@
 #include "x2me_port.h"
 #include "x2me_host.h"
 
-#include "minijvm.h"
+#include "stb_image.h"
 
 #include <cstdio>
 
@@ -29,46 +29,16 @@ s32 nativeGetScreenHeight(Runtime* runtime, JClass*)
 	return 0;
 }
 
-s32 nativeFillRect(Runtime* runtime, JClass*)
+s32 nativePresent(Runtime* runtime, JClass*)
 {
-	LocalVarItem* vars = runtime->localvar;
-	x2me::host().fillRect(localvar_getInt(vars, 0), localvar_getInt(vars, 1),
-	                      localvar_getInt(vars, 2), localvar_getInt(vars, 3),
-	                      static_cast<uint32_t>(localvar_getInt(vars, 4)));
-	return 0;
-}
-
-s32 nativeDrawLine(Runtime* runtime, JClass*)
-{
-	LocalVarItem* vars = runtime->localvar;
-	x2me::host().drawLine(localvar_getInt(vars, 0), localvar_getInt(vars, 1),
-	                      localvar_getInt(vars, 2), localvar_getInt(vars, 3),
-	                      static_cast<uint32_t>(localvar_getInt(vars, 4)));
-	return 0;
-}
-
-s32 nativeDrawRGB(Runtime* runtime, JClass*)
-{
-	LocalVarItem* vars = runtime->localvar;
-	Instance* array = static_cast<Instance*>(localvar_getRefer(vars, 0));
-	if (array == nullptr) {
-		return 0;
+	Instance* pixels = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	if (pixels != nullptr) {
+		s32 expected = x2me::host().width() * x2me::host().height();
+		if (jarray_length(pixels) == expected) {
+			x2me::host().present(reinterpret_cast<const int32_t*>(jarray_body(pixels)),
+			                     x2me::host().width(), x2me::host().height());
+		}
 	}
-	const int32_t* pixels = reinterpret_cast<const int32_t*>(jarray_body(array));
-	x2me::host().drawRGB(pixels,
-	                     localvar_getInt(vars, 1),
-	                     localvar_getInt(vars, 2),
-	                     localvar_getInt(vars, 3),
-	                     localvar_getInt(vars, 4),
-	                     localvar_getInt(vars, 5),
-	                     localvar_getInt(vars, 6),
-	                     localvar_getInt(vars, 7) != 0);
-	return 0;
-}
-
-s32 nativePresent(Runtime*, JClass*)
-{
-	x2me::host().present();
 	return 0;
 }
 
@@ -78,9 +48,15 @@ s32 nativePumpEvents(Runtime* runtime, JClass*)
 	return 0;
 }
 
-s32 nativePollKey(Runtime* runtime, JClass*)
+s32 nativePollKeyEvent(Runtime* runtime, JClass*)
 {
-	push_int(runtime->stack, x2me::host().takeKey());
+	x2me::KeyEvent event{};
+	if (x2me::host().takeKey(event)) {
+		// Pack type in the high byte, key code in the low 24 bits.
+		push_int(runtime->stack, (event.type << 24) | (event.code & 0xFFFFFF));
+	} else {
+		push_int(runtime->stack, 0);
+	}
 	return 0;
 }
 
@@ -109,20 +85,97 @@ s32 nativeQuit(Runtime*, JClass*)
 	return 0;
 }
 
-#define NATIVE(clz, name, sig, fn) {const_cast<c8*>(clz), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
+s32 nativeSetTitle(Runtime* runtime, JClass*)
+{
+	Instance* text = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	if (text != nullptr) {
+		Utf8String* utf8 = utf8_create();
+		jstring_2_utf8(text, utf8, runtime);
+		x2me::host().setTitle(utf8_cstr(utf8));
+		utf8_destroy(utf8);
+	}
+	return 0;
+}
+
+s32 nativeVibrate(Runtime* runtime, JClass*)
+{
+	x2me::host().vibrate(localvar_getInt(runtime->localvar, 0));
+	return 0;
+}
+
+s32 nativeDecodeImage(Runtime* runtime, JClass*)
+{
+	Instance* data = static_cast<Instance*>(localvar_getRefer(runtime->localvar, 0));
+	s32 offset = localvar_getInt(runtime->localvar, 1);
+	s32 length = localvar_getInt(runtime->localvar, 2);
+	if (data == nullptr || offset < 0 || length <= 0) {
+		push_ref(runtime->stack, nullptr);
+		return 0;
+	}
+	s32 total = jarray_length(data);
+	if (offset > total) {
+		push_ref(runtime->stack, nullptr);
+		return 0;
+	}
+	if (length > total - offset) {
+		length = total - offset;
+	}
+
+	int width = 0;
+	int height = 0;
+	int channels = 0;
+	const auto* bytes = reinterpret_cast<const unsigned char*>(jarray_body(data)) + offset;
+	unsigned char* rgba = stbi_load_from_memory(bytes, length, &width, &height, &channels, 4);
+	if (rgba == nullptr || width <= 0 || height <= 0
+			|| static_cast<long long>(width) * height > 64LL * 1024 * 1024) {
+		if (rgba != nullptr) {
+			stbi_image_free(rgba);
+		}
+		push_ref(runtime->stack, nullptr);
+		return 0;
+	}
+
+	Utf8String* type = utf8_create_c("[I");
+	Instance* result = jarray_create_by_type_name(runtime, 2 + width * height, type, runtime->clazz->jloader);
+	utf8_destroy(type);
+	if (result == nullptr) {
+		stbi_image_free(rgba);
+		push_ref(runtime->stack, nullptr);
+		return 0;
+	}
+
+	instance_hold_to_thread(result, runtime);
+	auto* out = reinterpret_cast<s32*>(jarray_body(result));
+	out[0] = width;
+	out[1] = height;
+	s32 count = width * height;
+	for (s32 i = 0; i < count; i++) {
+		uint32_t r = rgba[i * 4 + 0];
+		uint32_t g = rgba[i * 4 + 1];
+		uint32_t b = rgba[i * 4 + 2];
+		uint32_t a = rgba[i * 4 + 3];
+		out[2 + i] = static_cast<s32>((a << 24) | (r << 16) | (g << 8) | b);
+	}
+	stbi_image_free(rgba);
+	instance_release_from_thread(result, runtime);
+	push_ref(runtime->stack, result);
+	return 0;
+}
+
+#define NATIVE(name, sig, fn) {const_cast<c8*>("x2me/port/Native"), const_cast<c8*>(name), const_cast<c8*>(sig), fn}
 
 java_native_method kMethods[] = {
-		NATIVE("x2me/port/Native", "getScreenWidth", "()I", nativeGetScreenWidth),
-		NATIVE("x2me/port/Native", "getScreenHeight", "()I", nativeGetScreenHeight),
-		NATIVE("x2me/port/Native", "fillRect", "(IIIII)V", nativeFillRect),
-		NATIVE("x2me/port/Native", "drawLine", "(IIIII)V", nativeDrawLine),
-		NATIVE("x2me/port/Native", "drawRGB", "([IIIIIIIZ)V", nativeDrawRGB),
-		NATIVE("x2me/port/Native", "present", "()V", nativePresent),
-		NATIVE("x2me/port/Native", "pumpEvents", "()I", nativePumpEvents),
-		NATIVE("x2me/port/Native", "pollKey", "()I", nativePollKey),
-		NATIVE("x2me/port/Native", "getTicks", "()J", nativeGetTicks),
-		NATIVE("x2me/port/Native", "log", "(Ljava/lang/String;)V", nativeLog),
-		NATIVE("x2me/port/Native", "quit", "()V", nativeQuit),
+		NATIVE("getScreenWidth", "()I", nativeGetScreenWidth),
+		NATIVE("getScreenHeight", "()I", nativeGetScreenHeight),
+		NATIVE("present", "([I)V", nativePresent),
+		NATIVE("pumpEvents", "()I", nativePumpEvents),
+		NATIVE("pollKeyEvent", "()I", nativePollKeyEvent),
+		NATIVE("getTicks", "()J", nativeGetTicks),
+		NATIVE("log", "(Ljava/lang/String;)V", nativeLog),
+		NATIVE("quit", "()V", nativeQuit),
+		NATIVE("setTitle", "(Ljava/lang/String;)V", nativeSetTitle),
+		NATIVE("vibrate", "(I)V", nativeVibrate),
+		NATIVE("decodeImage", "([BII)[I", nativeDecodeImage),
 };
 
 #undef NATIVE

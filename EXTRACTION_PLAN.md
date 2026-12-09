@@ -134,10 +134,32 @@ documented.
 ## 5. Test strategy
 
 - **Java API tests**: plain `main()` test classes compiled into `x2me.jar`
-  (miniJVM has no JUnit). A `tools/run_java_tests.sh` harness is planned for
-  phase 2.
+  (miniJVM has no JUnit). `tools/verify_phase2.sh` now drives a real MIDlet jar
+  through the emulator instead.
 - **Native tests**: `x2me --frames N --screenshot out.bmp` in CI (headless
   `SDL_VIDEODRIVER=dummy`), asserting the framebuffer hash changes between
   frames and contains the expected color count.
 - **Golden frames**: keep small BMP fixtures under `tests/fixtures/` once the
   rasterizer stabilizes.
+
+---
+
+## 6. Phase 2 result
+
+Phase 2 is complete at this commit. The portable runtime now covers:
+
+| Area | Files |
+|---|---|
+| Suite loading | `java/src/x2me/suite/*`, `java/src/x2me/Launcher.java` |
+| 2D graphics | `lcdui/{Graphics,Image,Font,Canvas,Display,Displayable,BitmapFont}.java` |
+| Game API | `lcdui/game/{Layer,LayerManager,Sprite,TiledLayer,GameCanvas}.java` |
+| RMS | `rms/*`, `rms/impl/*` (Android storage replaced by `FileRecordStoreManager`) |
+| Shims | `android/util/Log`, `androidx/annotation/*` |
+
+Verification: `./tools/verify_phase2.sh` builds and runs `tests/midlets/phase2`
+twice, injecting key events, and asserts on logs plus framebuffer content
+(suite loading, manifest/JAD properties, text anchors, eight region transforms,
+sprites, tiles, primitives, key indicators, RMS persistence and enumeration).
+
+Deferred: LCDUI widgets (List/TextBox/Form/Alert), file connections, audio,
+MMAPI, vendor APIs, 3D (M3G/Mascot Capsule), Bluetooth/sensors.

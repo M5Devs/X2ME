@@ -56,12 +56,13 @@ endif()
 add_executable(x2me
 	src/main.cpp
 	src/x2me_host.cpp
-	src/x2me_port.cpp)
+	src/x2me_port.cpp
+	src/stb_image_impl.cpp)
 
-target_include_directories(x2me PRIVATE src)
+target_include_directories(x2me PRIVATE src third_party/stb)
 
 target_compile_definitions(x2me PRIVATE
-	X2ME_VERSION="${PROJECT_VERSION}-phase1"
+	X2ME_VERSION="${PROJECT_VERSION}-phase2"
 	X2ME_DEFAULT_BOOT_JAR="${X2ME_BOOT_JAR}"
 	X2ME_DEFAULT_APP_JAR="${X2ME_APP_JAR}")
 

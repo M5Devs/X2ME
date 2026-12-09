@@ -16,8 +16,17 @@ fi
 rm -rf "$CLASSES"
 mkdir -p "$CLASSES"
 
-mapfile -t SOURCES < <(find "$SRC/src" -name '*.java' | sort)
-javac --release 8 -Xlint:-options -cp "$X2ME_JAR" -d "$CLASSES" "${SOURCES[@]}"
+SOURCES=()
+while IFS= read -r file; do
+        SOURCES+=("$file")
+done < <(find "$SRC/src" -name '*.java' | sort)
+
+JAVAC_MAJOR="$(javac -version 2>&1 | sed -E 's/.* ([0-9]+)(\..*)?/\1/')"
+if [ "$JAVAC_MAJOR" -le 8 ] 2>/dev/null; then
+        javac -source 1.8 -target 1.8 -Xlint:-options -cp "$X2ME_JAR" -d "$CLASSES" "${SOURCES[@]}"
+else
+        javac --release 8 -Xlint:-options -cp "$X2ME_JAR" -d "$CLASSES" "${SOURCES[@]}"
+fi
 
 cp "$ROOT"/tests/assets/*.png "$CLASSES"/
 

@@ -57,7 +57,7 @@ jobs:
           - name: windows
             os: windows-latest
           - name: macos
-            os: macos-latest
+            os: macos-13
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -99,8 +99,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '8'
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build
+      - name: Verify build tools
+        run: |
+          cmake --version
+          ninja --version
       - name: Fetch pinned dependencies
         run: ./tools/fetch_deps.sh
       - name: Install Emscripten

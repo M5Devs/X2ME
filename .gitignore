@@ -1,0 +1,27 @@
+# Build output
+/build/
+/build-*/
+/out/
+/cmake-build-*/
+
+# Java artifacts
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Reference clones (see README: they are fetched on demand)
+/deps/J2ME-Loader/
+/deps/miniJVM/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local runtime output
+*.bmp
+*.ppm
+*.png
+!docs/**/*.png
+/.openhands/

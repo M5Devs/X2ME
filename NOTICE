@@ -1,0 +1,82 @@
+X2ME — Cross-Platform J2ME Emulator
+Copyright (C) 2026 The X2ME Contributors
+
+This product is licensed under the GNU General Public License, version 3
+(see LICENSE). It incorporates work from the following third-party projects,
+whose notices are reproduced or referenced below.
+
+================================================================================
+1. J2ME-Loader — https://github.com/nikita36078/J2ME-Loader
+================================================================================
+
+X2ME's Java-side J2ME API implementation (javax.microedition.* and vendor
+extensions under java/src) is derived from J2ME-Loader, Copyright (C) 2012
+Kulikov Dmitriy, 2015-2016 Nickolay Savchenko, 2017-2024 Nikita Shakarun,
+Yury Kharchenko, Arman Jussupgaliyev and other contributors.
+
+J2ME-Loader is licensed under the Apache License, Version 2.0.
+A copy of that license is available at:
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Files derived from J2ME-Loader retain their original copyright headers.
+Modifications made for X2ME are marked in the file headers or in the
+accompanying documentation. Per section 4(b) of the Apache License 2.0,
+all modified files carry prominent notices stating that they were changed.
+
+================================================================================
+2. miniJVM — https://github.com/digitalgust/miniJVM
+================================================================================
+
+X2ME embeds miniJVM, a lightweight embeddable JVM, Copyright (C) Gust
+(digitalgust) and contributors.
+
+miniJVM is distributed under the MIT License for the code authored for the
+project:
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to permit
+    persons to whom the Software is furnished to do so, subject to the
+    following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT
+    OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+    THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+miniJVM's Java runtime class library (minijvm/java) also contains files
+derived from OpenJDK. Those files retain their own notices and are licensed
+under GPL-2.0-only WITH Classpath-exception-2.0; the MIT-licensed portion is
+described in minijvm/java/MIT_LICENSE. X2ME ships this class library as a
+separate runtime archive (minijvm_rt.jar) rather than linking it into the
+X2ME binary, and does not alter those notices. A copy of the GPLv2 text and
+the Classpath exception is distributed with miniJVM in deps/miniJVM.
+
+================================================================================
+3. SDL2 — https://www.libsdl.org/
+================================================================================
+
+X2ME links against SDL2 (zlib license), Copyright (C) 1997-2024 Sam Lantinga
+and contributors. SDL2 is a system/build dependency and is not vendored in
+this repository.
+
+================================================================================
+4. Additional components pulled in by miniJVM
+================================================================================
+
+miniJVM bundles the following libraries in deps/miniJVM/minijvm/c/utils:
+
+  * SLJIT (BSD-2-Clause), Copyright (C) 2004-2020 Zoltan Herczeg
+  * mimalloc (MIT), Copyright (C) 2018-2021 Microsoft Corporation
+  * Mbed TLS (Apache-2.0), Copyright (C) 2006-2015 ARM Limited
+
+Their license texts are present in the corresponding upstream directories and
+are not modified by X2ME.

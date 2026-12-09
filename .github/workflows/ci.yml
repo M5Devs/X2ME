@@ -60,7 +60,7 @@ jobs:
             java: '8'
           - name: macos
             os: macos-latest
-            java: '11'
+            java: '17'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

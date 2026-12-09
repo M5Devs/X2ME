@@ -99,8 +99,15 @@ build_x2me_jar() {
 	rm -rf "${classes}"
 	mkdir -p "${classes}"
 	find "${src}" -name '*.java' > "${WORK}/x2me-sources.txt"
-	"${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
-		-d "${classes}" @"${WORK}/x2me-sources.txt"
+	local major
+	major="$(jdk_major)"
+	if [ "${major}" -le 8 ] 2>/dev/null; then
+		"${JAVAC}" -nowarn -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
+			-d "${classes}" @"${WORK}/x2me-sources.txt"
+	else
+		"${JAVAC}" --release 8 -Xlint:-options -encoding utf-8 -cp "${OUT}/minijvm_rt.jar" \
+			-d "${classes}" @"${WORK}/x2me-sources.txt"
+	fi
 	"${JAR}" cf "${jar_out}" -C "${classes}" .
 	log "wrote ${jar_out}"
 }

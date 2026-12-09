@@ -80,7 +80,11 @@ public:
 	uint64_t ticks() const;
 	int takeKey(KeyEvent& out);
 	int takePointer(PointerEvent& out);
+	void queueExternalKey(int type, int code) { queueKey(type, code); }
+	void queueExternalPointer(int type, int x, int y) { queuePointer(type, x, y); }
 	void requestQuit() { quit_ = true; }
+	void resetQuit() { quit_ = false; }
+	bool quitRequested() const { return quit_; }
 	void setMaxFrames(int frames) { max_frames_ = frames; }
 	void setTitle(const std::string& title);
 	void addInjectedKey(int frame, int type, int code);

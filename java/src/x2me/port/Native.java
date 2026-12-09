@@ -49,6 +49,9 @@ public final class Native {
 	/** Packed pointer event: type<<24 | y<<12 | x. */
 	public static native int pollPointerEvent();
 
+	/** True when running inside the Emscripten/WebAssembly build. */
+	public static native boolean isWeb();
+
 	public static native long getTicks();
 
 	public static native void log(String message);

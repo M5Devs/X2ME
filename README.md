@@ -16,7 +16,23 @@ upstream Apache-2.0 / MIT attribution.
 
 ---
 
-## Status — phase 4 (3D and pointer input)
+## Status — phase 5 (Web, desktop packaging, CI)
+
+Phase 5 makes X2ME a genuinely cross-platform runtime:
+
+- **WebAssembly** — the same C++/miniJVM/Java stack compiles with Emscripten
+  to `x2me.js` + `x2me.wasm` + preloaded JARs. The Java loop is driven by
+  `emscripten_set_main_loop`, so the browser stays responsive.
+- **Browser loader** — drag-and-drop or pick a `.jar` (plus optional `.jad`)
+  and it boots immediately. Physical keyboard, on-screen D-pad/softkeys and
+  touch pointer input are all supported.
+- **Persistent browser saves** — `/data` and `/rms` use IDBFS/IndexedDB, so
+  JSR-75 files and RecordStore savegames survive reloads.
+- **Desktop ergonomics** — jars are resolved next to the executable with
+  `SDL_GetBasePath()` fallbacks (`share/x2me`, `jars`, macOS `Resources`), and
+  dragging a `.jar` onto `x2me` / `x2me.exe` boots it.
+- **Packaging/CI** — CMake FetchContent fallback for SDL2, Windows/macOS/Linux
+  builds, and GitHub Actions artifacts for desktop + WebAssembly.
 
 Phase 4 adds the 3D and pointer surface used by late-era J2ME games:
 
@@ -127,8 +143,11 @@ java/src/com/example/poc/PocMidlet.java
 tests/midlets/phase2/   external-MIDlet acceptance suite (jar + JAD + manifest)
 tests/midlets/phase3/   LCDUI + media + Nokia acceptance suite
 tests/midlets/phase4/   M3G + Mascot + touch + JSR-75 + GLES2 suite
+web/index.html          browser frontend: drag/drop, keypad, IDBFS
+web/dist/               generated WebAssembly bundle (not committed)
 tests/assets/           PNG sprites decoded from the jar
 tools/build_jars.sh     builds minijvm_rt.jar + x2me.jar
+tools/build_web.sh      Emscripten build → web/dist
 tools/build_test_midlet.sh  builds build/test/phase2.jar
 tools/build_phase3_midlet.sh  builds build/test/phase3.jar
 tools/build_phase4_midlet.sh  builds build/test/phase4.jar
@@ -146,9 +165,10 @@ deps/                   reference checkouts (not committed)
 Prerequisites:
 
 - CMake ≥ 3.16, Ninja or Make, a C/C++17 compiler
-- SDL2 development files
-- JDK (any recent version) + the Eclipse batch compiler `ecj` if the JDK is
-  newer than 8 (miniJVM's bootstrap library redefines `java.*` classes)
+- SDL2 development files (CMake can also fetch SDL2 automatically)
+- JDK 8, or a newer JDK plus the Eclipse batch compiler `ecj` (miniJVM's
+  bootstrap library redefines `java.*` classes)
+- Emscripten/emsdk for the WebAssembly target
 
 ```bash
 # Debian/Ubuntu
@@ -211,7 +231,7 @@ Expected output for an external suite:
 
 ```
 [X2ME] host 240x320 video=dummy renderer=yes
-[X2ME] 0.1.0-phase4 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
+[X2ME] 0.1.0-phase5 boot=.../minijvm_rt.jar classpath=.../x2me.jar:game.jar
 [JAVA] suite: X2ME Phase3 Test 1.0 by X2ME
 [JAVA] MIDlet-1 entries, running Audio -> test.AudioMidlet
 [JAVA] [TEST] tone=ok
@@ -219,6 +239,64 @@ Expected output for an external suite:
 [X2ME] frames=8 framebuffer 240x320 hash=0x... non-background=...
 [X2ME] exit 0
 ```
+
+## Web build
+
+Install the Emscripten SDK, then run:
+
+```bash
+source /path/to/emsdk/emsdk_env.sh
+./tools/build_web.sh          # builds build-web and copies web/dist/
+python3 -m http.server 8000 -d web/dist
+# open http://localhost:8000
+```
+
+`emcmake cmake` uses the Emscripten toolchain, links SDL2 through
+`-sUSE_SDL=2`, preloads the two JARs into `/assets`, and exports
+`x2me_boot_jar`, `x2me_key_event` and `x2me_pointer_event` for the frontend.
+The browser bundle includes `index.html`, `x2me.js`, `x2me.wasm` and
+`x2me.data`; opening `index.html` through a local HTTP server is required
+(browsers block `file://` workers/WebAssembly fetches).
+
+The page starts the built-in PoC so the screen is alive immediately. Drop a
+`.jar` anywhere, or use **Open .jar**; an optional `.jad` can be loaded
+alongside it. `web/index.html` maps arrows/Enter to J2ME keys, shows a virtual
+D-pad on small screens, forwards canvas pointer events, and mounts IDBFS at
+`/data` + `/rms` for persistent savegames. For scripted tests, append
+`?jar=/game.jar` (and optionally `?jad=/game.jad`) to boot a URL-served suite.
+
+The WebAssembly build deliberately runs without `-pthread`: Emscripten's SDL2
+port then uses the main browser thread, so the bundle works on ordinary static
+hosts without `SharedArrayBuffer`/COOP+COEP. miniJVM's optional GC worker
+cannot start in that mode; allocation still works, and short/medium sessions
+are unaffected.
+
+## Desktop packaging
+
+Both scripts build a Release binary, stage the two runtime JARs next to it, and
+produce an archive under `dist/`:
+
+```bash
+# Linux: dist/X2ME-<version>-linux-<arch>.tar.gz
+./tools/package.sh
+# Windows: dist/X2ME-<version>-windows-<arch>.zip
+pwsh ./tools/package.ps1
+```
+
+On macOS the same `tools/package.sh` creates `dist/X2ME.app` plus a zip; the
+bundle keeps the binary in `Contents/MacOS` and the JARs in `Contents/Resources`,
+which `executableBasePath()` already searches. The staged layout is:
+
+```
+X2ME-<version>-<os>-<arch>/
+  bin/x2me
+  share/x2me/minijvm_rt.jar
+  share/x2me/x2me.jar
+  share/doc/x2me/{README.md,LICENSE,NOTICE}
+```
+
+Linux packages expect the distro SDL2 runtime (or a static build when
+available); Windows/macOS builds prefer the static SDL2 CMake target.
 
 ### Phase 4 acceptance test
 
@@ -302,9 +380,10 @@ layer and the JNI bridge stay untouched.
 | 1 | Audit, licensing, minimal `MIDlet`+`Canvas`+`Graphics`, miniJVM+SDL2 PoC ✅ |
 | 2 | External jar/JAD loading, 2D graphics/images/text, input, game API, RMS ✅ |
 | 3 | LCDUI widgets, soft-key UI, MMAPI audio, Nokia UI, timers, networking ✅ |
-| 4 | Web/WASM build, 3D/M3G, sensors, deeper vendor APIs |
-| 5 | M3G / Mascot Capsule / vendor 3D, Bluetooth/sensor stubs |
-| Web | Emscripten host + WebGL presentation |
+| 4 | M3G / Mascot Capsule / vendor 3D, touch input, JSR-75, GLES2 ✅ |
+| 5 | Emscripten/WASM, desktop packaging, browser host, CI ✅ |
+| 6 | Bluetooth/sensor stubs and deeper vendor APIs |
+| 7 | RetroAchievements integration (planned) |
 
 See [`EXTRACTION_PLAN.md`](EXTRACTION_PLAN.md) for the file-by-file order.
 

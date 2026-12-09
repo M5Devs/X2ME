@@ -24,127 +24,177 @@ import x2me.suite.SuiteLoader;
 /**
  * Entry point called by the native host. Arguments: suite jar, jad, MIDlet
  * selector, fps. An empty jar runs the built-in PoC MIDlet.
+ *
+ * Desktop hosts call {@link #main(String[])} and block in the loop. The
+ * Emscripten host calls {@link #start(String[])} once, then {@link #frame()}
+ * from emscripten_set_main_loop; this keeps the browser event loop responsive.
  */
 public final class Launcher {
-	private Launcher() {
-	}
+        private static SuiteInfo activeSuite;
+        private static MIDlet activeMidlet;
+        private static Display activeDisplay;
+        private static int activeFps = 60;
 
-	public static void main(String[] args) throws Exception {
-		String jarPath = arg(args, 0);
-		String jadPath = arg(args, 1);
-		String selector = arg(args, 2);
-		int fps = parseInt(arg(args, 3), 60);
-		setSystemDefault("microedition.configuration", "CLDC-1.1");
-		setSystemDefault("microedition.profiles", "MIDP-2.0");
-		setSystemDefault("microedition.platform", "X2ME");
-		setSystemDefault("microedition.encoding", "UTF-8");
-		setSystemDefault("microedition.locale", "en-US");
-		setSystemDefault("microedition.media.version", "1.1");
-		setSystemDefault("microedition.io.file.FileConnection.version", "1.0");
+        private Launcher() {
+        }
 
-		SuiteInfo suite = null;
-		MIDlet midlet;
-		if (jarPath.length() > 0) {
-			suite = SuiteLoader.load(jarPath, jadPath);
-			SuiteContext.setSuite(suite);
-			Hashtable properties = suite.getProperties();
-			putDefault(properties, "microedition.configuration", "CLDC-1.1");
-			putDefault(properties, "microedition.profiles", "MIDP-2.0");
-			putDefault(properties, "microedition.platform", "X2ME");
-			putDefault(properties, "microedition.encoding", "UTF-8");
-			putDefault(properties, "microedition.locale", "en-US");
-			putDefault(properties, "microedition.media.version", "1.1");
-			putDefault(properties, "microedition.io.file.FileConnection.version", "1.0");
-			MIDlet.initProps(properties);
+        public static void main(String[] args) throws Exception {
+                start(args);
+                if (Native.isWeb()) {
+                        return;
+                }
+                runLoop(activeDisplay, activeFps);
+                stop();
+        }
 
-			MidletInfo info = suite.select(selector);
-			Native.log("suite: " + suite.getName() + " " + suite.getVersion()
-					+ " by " + suite.getVendor());
-			Native.log("MIDlet-" + (suite.getMidletCount()) + " entries, running "
-					+ info.name + " -> " + info.className);
-			Native.setTitle(suite.getName());
-			midlet = (MIDlet) Class.forName(info.className).newInstance();
-		} else {
-			SuiteContext.setSuite(null);
-			midlet = new com.example.poc.PocMidlet();
-		}
+        public static void start(String[] args) throws Exception {
+                stop();
+                String jarPath = arg(args, 0);
+                String jadPath = arg(args, 1);
+                String selector = arg(args, 2);
+                int fps = parseInt(arg(args, 3), 60);
+                setSystemDefault("microedition.configuration", "CLDC-1.1");
+                setSystemDefault("microedition.profiles", "MIDP-2.0");
+                setSystemDefault("microedition.platform", "X2ME");
+                setSystemDefault("microedition.encoding", "UTF-8");
+                setSystemDefault("microedition.locale", "en-US");
+                setSystemDefault("microedition.media.version", "1.1");
+                setSystemDefault("microedition.io.file.FileConnection.version", "1.0");
 
-		Display display = Display.getDisplay(midlet);
-		midlet.startApp();
-		if (display.getCurrent() == null) {
-			throw new IllegalStateException("MIDlet did not set a Displayable in startApp()");
-		}
+                SuiteInfo suite = null;
+                MIDlet midlet;
+                if (jarPath.length() > 0) {
+                        suite = SuiteLoader.load(jarPath, jadPath);
+                        SuiteContext.setSuite(suite);
+                        Hashtable properties = suite.getProperties();
+                        putDefault(properties, "microedition.configuration", "CLDC-1.1");
+                        putDefault(properties, "microedition.profiles", "MIDP-2.0");
+                        putDefault(properties, "microedition.platform", "X2ME");
+                        putDefault(properties, "microedition.encoding", "UTF-8");
+                        putDefault(properties, "microedition.locale", "en-US");
+                        putDefault(properties, "microedition.media.version", "1.1");
+                        putDefault(properties, "microedition.io.file.FileConnection.version", "1.0");
+                        MIDlet.initProps(properties);
 
-		runLoop(display, fps);
+                        MidletInfo info = suite.select(selector);
+                        Native.log("suite: " + suite.getName() + " " + suite.getVersion()
+                                        + " by " + suite.getVendor());
+                        Native.log("MIDlet-" + (suite.getMidletCount()) + " entries, running "
+                                        + info.name + " -> " + info.className);
+                        Native.setTitle("X2ME - " + suite.getName());
+                        midlet = (MIDlet) Class.forName(info.className).newInstance();
+                } else {
+                        SuiteContext.setSuite(null);
+                        midlet = new com.example.poc.PocMidlet();
+                }
 
-		try {
-			midlet.destroyApp(true);
-		} catch (Throwable t) {
-			Native.log("destroyApp failed: " + t);
-		}
-		if (suite != null) {
-			suite.close();
-		}
-	}
+                Display display = Display.getDisplay(midlet);
+                midlet.startApp();
+                if (display.getCurrent() == null) {
+                        throw new IllegalStateException("MIDlet did not set a Displayable in startApp()");
+                }
+                activeSuite = suite;
+                activeMidlet = midlet;
+                activeDisplay = display;
+                activeFps = fps;
+        }
 
-	private static void runLoop(Display display, int fps) {
-		long frameMillis = Math.max(1, 1000 / Math.max(1, fps));
-		long next = Native.getTicks();
-		while (Native.pumpEvents() == 0 && !display.isQuitRequested()) {
-			int packed;
-			while ((packed = Native.pollKeyEvent()) != 0) {
-				int type = (packed >>> 24) & 0xFF;
-				int code = packed & 0xFFFFFF;
-				if (code >= 0x800000) {
-					code -= 0x1000000;
-				}
-				display.dispatchKeyEvent(type, code);
-			}
-			while ((packed = Native.pollPointerEvent()) != 0) {
-				int type = (packed >>> 24) & 0xFF;
-				int x = packed & 0xFFF;
-				int y = (packed >>> 12) & 0xFFF;
-				display.dispatchPointerEvent(type, x, y);
-			}
-			display.tick();
-			display.repaint();
-			next += frameMillis;
-			long now = Native.getTicks();
-			if (next > now) {
-				try {
-					Thread.sleep(next - now);
-				} catch (InterruptedException ignored) {
-				}
-			} else {
-				next = now;
-			}
-		}
-	}
+        /** One browser frame: drain SDL input, tick timers, repaint. */
+        public static void frame() {
+                if (activeDisplay == null) {
+                        return;
+                }
+                if (Native.pumpEvents() != 0 || activeDisplay.isQuitRequested()) {
+                        stop();
+                        Native.quit();
+                        return;
+                }
+                drainInput(activeDisplay);
+                activeDisplay.tick();
+                activeDisplay.repaint();
+        }
 
-	private static void setSystemDefault(String key, String value) {
-		try {
-			if (System.getProperty(key) == null) {
-				System.setProperty(key, value);
-			}
-		} catch (Throwable ignored) {
-		}
-	}
+        public static void stop() {
+                MIDlet midlet = activeMidlet;
+                SuiteInfo suite = activeSuite;
+                activeDisplay = null;
+                activeMidlet = null;
+                activeSuite = null;
+                activeFps = 60;
+                if (midlet != null) {
+                        try {
+                                midlet.destroyApp(true);
+                        } catch (Throwable t) {
+                                Native.log("destroyApp failed: " + t);
+                        }
+                }
+                if (suite != null) {
+                        suite.close();
+                }
+        }
 
-	private static void putDefault(Hashtable properties, String key, String value) {
-		if (!properties.containsKey(key)) {
-			properties.put(key, value);
-		}
-	}
+        private static void runLoop(Display display, int fps) {
+                long frameMillis = Math.max(1, 1000 / Math.max(1, fps));
+                long next = Native.getTicks();
+                while (Native.pumpEvents() == 0 && !display.isQuitRequested()) {
+                        drainInput(display);
+                        display.tick();
+                        display.repaint();
+                        next += frameMillis;
+                        long now = Native.getTicks();
+                        if (next > now) {
+                                try {
+                                        Thread.sleep(next - now);
+                                } catch (InterruptedException ignored) {
+                                }
+                        } else {
+                                next = now;
+                        }
+                }
+        }
 
-	private static String arg(String[] args, int index) {
-		return args != null && index < args.length && args[index] != null ? args[index] : "";
-	}
+        private static void drainInput(Display display) {
+                int packed;
+                while ((packed = Native.pollKeyEvent()) != 0) {
+                        int type = (packed >>> 24) & 0xFF;
+                        int code = packed & 0xFFFFFF;
+                        if (code >= 0x800000) {
+                                code -= 0x1000000;
+                        }
+                        display.dispatchKeyEvent(type, code);
+                }
+                while ((packed = Native.pollPointerEvent()) != 0) {
+                        int type = (packed >>> 24) & 0xFF;
+                        int x = packed & 0xFFF;
+                        int y = (packed >>> 12) & 0xFFF;
+                        display.dispatchPointerEvent(type, x, y);
+                }
+        }
 
-	private static int parseInt(String value, int fallback) {
-		try {
-			return Integer.parseInt(value);
-		} catch (NumberFormatException e) {
-			return fallback;
-		}
-	}
+        private static void setSystemDefault(String key, String value) {
+                try {
+                        if (System.getProperty(key) == null) {
+                                System.setProperty(key, value);
+                        }
+                } catch (Throwable ignored) {
+                }
+        }
+
+        private static void putDefault(Hashtable properties, String key, String value) {
+                if (!properties.containsKey(key)) {
+                        properties.put(key, value);
+                }
+        }
+
+        private static String arg(String[] args, int index) {
+                return args != null && index < args.length && args[index] != null ? args[index] : "";
+        }
+
+        private static int parseInt(String value, int fallback) {
+                try {
+                        return Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                        return fallback;
+                }
+        }
 }

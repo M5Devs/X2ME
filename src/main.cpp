@@ -11,11 +11,18 @@
 #include "x2me_host.h"
 #include "x2me_port.h"
 
+#include <SDL.h>
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #ifndef X2ME_DEFAULT_BOOT_JAR
 #define X2ME_DEFAULT_BOOT_JAR "build/jars/minijvm_rt.jar"
@@ -41,6 +48,9 @@ struct Options {
 	int frames = 0;
 	int fps = 60;
 	bool help = false;
+	bool version = false;
+	bool boot_explicit = false;
+	bool app_explicit = false;
 };
 
 void printUsage()
@@ -60,11 +70,18 @@ void printUsage()
 			"  --inject <script>   inject keys, e.g. \"5:d:-4,10:u:-4\" (d/u/r)\n"
 			"  --pointer <script>  inject pointers, e.g. \"2:d:40:60,4:m:80:120,6:u:80:120\"\n"
 			"  --screenshot <path> write the last frame as BMP\n"
-			"  --help              show this help\n"
+			"  --version           print version and exit\n"
+			"  --help, -h          show this help\n"
 			"\n"
 			"Without a game.jar the built-in com.example.poc.PocMidlet runs.\n"
+			"Drag a .jar onto the executable (or pass its path) to boot it.\n"
 			"Environment: X2ME_BOOT_JAR, X2ME_APP_JAR, X2ME_MAX_FRAMES, X2ME_SCREENSHOT\n",
 			X2ME_VERSION);
+}
+
+void printVersion()
+{
+	std::printf("X2ME %s\n", X2ME_VERSION);
 }
 
 bool parseInject(const std::string& script)
@@ -157,9 +174,11 @@ bool parseArgs(int argc, char** argv, Options& options)
 {
 	if (const char* value = std::getenv("X2ME_BOOT_JAR")) {
 		options.boot_jar = value;
+		options.boot_explicit = true;
 	}
 	if (const char* value = std::getenv("X2ME_APP_JAR")) {
 		options.app_jar = value;
+		options.app_explicit = true;
 	}
 	if (const char* value = std::getenv("X2ME_MAX_FRAMES")) {
 		options.frames = std::atoi(value);
@@ -179,14 +198,18 @@ bool parseArgs(int argc, char** argv, Options& options)
 		};
 		if (arg == "--help" || arg == "-h") {
 			options.help = true;
+		} else if (arg == "--version") {
+			options.version = true;
 		} else if (arg == "--boot-jar") {
 			const char* value = next("--boot-jar");
 			if (value == nullptr) return false;
 			options.boot_jar = value;
+			options.boot_explicit = true;
 		} else if (arg == "--app-jar") {
 			const char* value = next("--app-jar");
 			if (value == nullptr) return false;
 			options.app_jar = value;
+			options.app_explicit = true;
 		} else if (arg == "--jad") {
 			const char* value = next("--jad");
 			if (value == nullptr) return false;
@@ -254,6 +277,157 @@ bool fileReadable(const std::string& path)
 	return true;
 }
 
+
+std::string executableBasePath()
+{
+	char* base = SDL_GetBasePath();
+	if (base == nullptr) {
+		return {};
+	}
+	std::string path(base);
+	SDL_free(base);
+	if (!path.empty() && path.back() != '/' && path.back() != '\\') {
+		path += '/';
+	}
+	return path;
+}
+
+std::string fileName(const std::string& path)
+{
+	size_t slash = path.find_last_of("/\\");
+	return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+std::string resolveRuntimeFile(const std::string& requested, const std::string& name)
+{
+#ifdef __EMSCRIPTEN__
+	return requested;
+#else
+	const std::string base = executableBasePath();
+	const char* candidates[] = {
+		"",
+		"jars/",
+		"share/x2me/",
+		"../share/x2me/",
+		"../jars/",
+		"../lib/x2me/",
+		"../Resources/",
+		"resources/",
+	};
+	// Prefer files beside the executable so a copied package never picks
+	// up the absolute build-tree path recorded at compile time.
+	if (!base.empty()) {
+		for (const char* dir : candidates) {
+			std::string candidate = base + dir + name;
+			if (fileReadable(candidate)) {
+				return candidate;
+			}
+		}
+	}
+	return requested;
+#endif
+}
+
+void resolveRuntimePaths(Options& options)
+{
+	if (!options.boot_explicit) {
+		options.boot_jar = resolveRuntimeFile(options.boot_jar, "minijvm_rt.jar");
+	}
+	if (!options.app_explicit) {
+		options.app_jar = resolveRuntimeFile(options.app_jar, "x2me.jar");
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+MiniJVM* g_web_jvm = nullptr;
+Options g_web_options;
+
+bool bootWebJvm(const std::string& jar, const std::string& jad, const std::string& midlet, int fps)
+{
+	if (g_web_jvm != nullptr) {
+		call_method(g_web_jvm, const_cast<char*>("x2me.Launcher"),
+		            const_cast<char*>("stop"), const_cast<char*>("()V"), nullptr);
+		/* Emscripten has no GC thread; jvm_destroy would wait forever. The
+		   old VM is intentionally abandoned and released by the page unload. */
+		g_web_jvm = nullptr;
+	}
+	MiniJVM* jvm = jvm_create();
+	if (jvm == nullptr) {
+		std::fprintf(stderr, "[X2ME] jvm_create failed\n");
+		return false;
+	}
+	jvm->startup_dir = utf8_create_c("./");
+	jvm->max_heap_size = 64 * 1024 * 1024;
+	jvm->max_vm_memory = 192 * 1024 * 1024;
+
+	std::string classpath = g_web_options.app_jar;
+	if (!jar.empty()) {
+		classpath += PATHSEPARATOR;
+		classpath += jar;
+	}
+	if (jvm_init(jvm, const_cast<char*>(g_web_options.boot_jar.c_str()),
+	             const_cast<char*>(classpath.c_str())) != 0) {
+		std::fprintf(stderr, "[X2ME] jvm_init failed\n");
+		jvm_destroy(jvm);
+		return false;
+	}
+	x2me_register_natives(jvm);
+
+	std::string fps_string = std::to_string(fps);
+	ArrayList* java_args = arraylist_create(0);
+	arraylist_push_back(java_args, const_cast<char*>(jar.c_str()));
+	arraylist_push_back(java_args, const_cast<char*>(jad.c_str()));
+	arraylist_push_back(java_args, const_cast<char*>(midlet.c_str()));
+	arraylist_push_back(java_args, const_cast<char*>(fps_string.c_str()));
+	s32 status = call_main(jvm, const_cast<char*>("x2me.Launcher"), java_args);
+	arraylist_destroy(java_args);
+	if (status == RUNTIME_STATUS_EXCEPTION || status == RUNTIME_STATUS_ERROR) {
+		std::fprintf(stderr, "[X2ME] launcher failed (status %d)\n", status);
+		jvm_destroy(jvm);
+		return false;
+	}
+	g_web_jvm = jvm;
+	return true;
+}
+
+void webFrame(void*)
+{
+	if (g_web_jvm == nullptr) {
+		return;
+	}
+	s32 status = call_method(g_web_jvm, const_cast<char*>("x2me.Launcher"),
+	                         const_cast<char*>("frame"), const_cast<char*>("()V"), nullptr);
+	if (status == RUNTIME_STATUS_EXCEPTION || status == RUNTIME_STATUS_ERROR) {
+		std::fprintf(stderr, "[X2ME] frame failed (status %d)\n", status);
+		x2me::host().requestQuit();
+	}
+	if (x2me::host().quitRequested()) {
+		call_method(g_web_jvm, const_cast<char*>("x2me.Launcher"),
+		            const_cast<char*>("stop"), const_cast<char*>("()V"), nullptr);
+		emscripten_cancel_main_loop();
+		g_web_jvm = nullptr;
+		x2me::host().shutdown();
+	}
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int x2me_boot_jar(const char* jar, const char* jad, const char* midlet)
+{
+	x2me::host().resetQuit();
+	return bootWebJvm(jar == nullptr ? "" : jar, jad == nullptr ? "" : jad,
+	                  midlet == nullptr ? "" : midlet, g_web_options.fps) ? 1 : 0;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void x2me_key_event(int type, int code)
+{
+	x2me::host().queueExternalKey(type, code);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void x2me_pointer_event(int type, int x, int y)
+{
+	x2me::host().queueExternalPointer(type, x, y);
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -263,10 +437,16 @@ int main(int argc, char** argv)
 		printUsage();
 		return 2;
 	}
+	if (options.version) {
+		printVersion();
+		return 0;
+	}
 	if (options.help) {
 		printUsage();
 		return 0;
 	}
+
+	resolveRuntimePaths(options);
 
 	if (!fileReadable(options.boot_jar)) {
 		std::fprintf(stderr, "[X2ME] boot jar not found: %s\n", options.boot_jar.c_str());
@@ -291,9 +471,7 @@ int main(int argc, char** argv)
 
 	std::string title = "X2ME - J2ME Emulator";
 	if (!options.suite_jar.empty()) {
-		size_t slash = options.suite_jar.find_last_of("/\\");
-		title += " - " + (slash == std::string::npos ? options.suite_jar
-		                                            : options.suite_jar.substr(slash + 1));
+		title = "X2ME - " + fileName(options.suite_jar);
 	}
 	if (!x2me::host().init(options.width, options.height, title)) {
 		return 1;
@@ -301,6 +479,16 @@ int main(int argc, char** argv)
 	if (options.frames > 0) {
 		x2me::host().setMaxFrames(options.frames);
 	}
+
+#ifdef __EMSCRIPTEN__
+	g_web_options = options;
+	if (!bootWebJvm("", "", "", options.fps)) {
+		x2me::host().shutdown();
+		return 1;
+	}
+	emscripten_set_main_loop_arg(webFrame, nullptr, 0, 1);
+	return 0;
+#endif
 
 	std::string classpath = options.app_jar;
 	if (!options.suite_jar.empty()) {

@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-verify:
+    name: Linux verification (phase 2-4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build xvfb \
+            libsdl2-dev libgles2-mesa-dev libgl1-mesa-dri
+      - name: Fetch pinned dependencies
+        run: ./tools/fetch_deps.sh
+      - name: Phase 2 acceptance
+        run: ./tools/verify_phase2.sh
+      - name: Phase 3 acceptance
+        run: ./tools/verify_phase3.sh
+      - name: Phase 4 acceptance
+        run: ./tools/verify_phase4.sh
+      - name: Upload Linux logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x2me-linux-logs
+          path: |
+            build/phase2-*.log
+            build/phase3-*.log
+            build/phase4-*.log
+
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+          - name: windows
+            os: windows-latest
+          - name: macos
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build \
+            libsdl2-dev libgles2-mesa-dev
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install sdl2
+      - name: Fetch pinned dependencies
+        shell: bash
+        run: ./tools/fetch_deps.sh
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        run: ./tools/package.sh
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/package.ps1
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: x2me-${{ matrix.name }}-package
+          path: dist/*
+
+  web-build:
+    name: WebAssembly build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build
+      - name: Fetch pinned dependencies
+        run: ./tools/fetch_deps.sh
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.8
+      - name: Build WebAssembly bundle
+        run: ./tools/build_web.sh
+      - name: Upload web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: x2me-web
+          path: web/dist/

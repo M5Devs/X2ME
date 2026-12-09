@@ -2,6 +2,7 @@
 /build/
 /build-*/
 /out/
+/dist/
 /cmake-build-*/
 
 # Java artifacts
@@ -33,3 +34,6 @@
 # Python
 __pycache__/
 *.pyc
+
+# Web build output
+/web/dist/

@@ -20,12 +20,19 @@ file(GLOB MINIJVM_UTIL_SOURCES CONFIGURE_DEPENDS "${_mj}/utils/*.c")
 file(GLOB MINIJVM_HTTPS_SOURCES CONFIGURE_DEPENDS "${_mj}/utils/https/*.c")
 file(GLOB MINIJVM_TLS_SOURCES CONFIGURE_DEPENDS "${_mj}/utils/https/mbedtls/library/*.c")
 
+if(EMSCRIPTEN)
+        # SLJIT has no WebAssembly backend; wasm32 makes miniJVM itself disable JIT.
+        set(MINIJVM_JIT_SOURCE "")
+else()
+        set(MINIJVM_JIT_SOURCE "${_mj}/utils/sljit/sljitLir.c")
+endif()
+
 add_library(x2me_minijvm STATIC
 	${MINIJVM_JVM_SOURCES}
 	${MINIJVM_UTIL_SOURCES}
 	${MINIJVM_HTTPS_SOURCES}
 	${MINIJVM_TLS_SOURCES}
-	"${_mj}/utils/sljit/sljitLir.c"
+	${MINIJVM_JIT_SOURCE}
 	"${_mj}/utils/mimalloc/src/static.c")
 
 target_include_directories(x2me_minijvm PUBLIC
@@ -50,13 +57,19 @@ else()
 	target_compile_options(x2me_minijvm PRIVATE -w)
 endif()
 
-find_package(Threads REQUIRED)
-target_link_libraries(x2me_minijvm PUBLIC Threads::Threads)
-
-if(WIN32)
-	target_link_libraries(x2me_minijvm PUBLIC ws2_32)
-elseif(APPLE)
+if(EMSCRIPTEN)
+	# Emscripten is POSIX-like but does not define __linux__; miniJVM's
+	# platform headers otherwise fall through to the Windows branch.
+	target_compile_definitions(x2me_minijvm PUBLIC __JVM_OS_LINUX__=1)
 	target_link_libraries(x2me_minijvm PUBLIC m)
 else()
-	target_link_libraries(x2me_minijvm PUBLIC m dl)
+	find_package(Threads REQUIRED)
+	target_link_libraries(x2me_minijvm PUBLIC Threads::Threads)
+	if(WIN32)
+		target_link_libraries(x2me_minijvm PUBLIC ws2_32)
+	elseif(APPLE)
+		target_link_libraries(x2me_minijvm PUBLIC m)
+	else()
+		target_link_libraries(x2me_minijvm PUBLIC m dl)
+	endif()
 endif()

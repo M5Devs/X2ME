@@ -75,6 +75,16 @@ s32 nativePollPointerEvent(Runtime* runtime, JClass*)
 	return 0;
 }
 
+s32 nativeIsWeb(Runtime* runtime, JClass*)
+{
+#ifdef __EMSCRIPTEN__
+        push_int(runtime->stack, 1);
+#else
+        push_int(runtime->stack, 0);
+#endif
+        return 0;
+}
+
 s32 nativeGetTicks(Runtime* runtime, JClass*)
 {
 	push_long(runtime->stack, static_cast<s64>(x2me::host().ticks()));
@@ -306,6 +316,7 @@ java_native_method kMethods[] = {
 		NATIVE("pollPointerEvent", "()I", nativePollPointerEvent),
 		GL_NATIVE("available", "()Z", nativeGLAvailable),
 		GL_NATIVE("smokeTest", "([III)I", nativeGLSmokeTest),
+		NATIVE("isWeb", "()Z", nativeIsWeb),
 		NATIVE("getTicks", "()J", nativeGetTicks),
 		NATIVE("log", "(Ljava/lang/String;)V", nativeLog),
 		NATIVE("quit", "()V", nativeQuit),

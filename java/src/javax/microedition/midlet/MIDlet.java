@@ -52,6 +52,7 @@ public abstract class MIDlet {
 
 	public final void notifyDestroyed() {
 		destroyed = true;
+		x2me.port.Native.log("[x2me] MIDlet.notifyDestroyed");
 		Display.getDisplay(this).requestQuit();
 	}
 

@@ -33,4 +33,19 @@ clone_at https://github.com/digitalgust/miniJVM.git \
 clone_at https://github.com/nikita36078/J2ME-Loader.git \
 	"${DEPS}/J2ME-Loader" "${J2ME_LOADER_REV}"
 
+# miniJVM is used unmodified except for patches/minijvm-x2me.patch: the Java
+# call-depth guard, the catchable java.lang.StackOverflowError, a larger operand
+# stack, and a bounded jvm_destroy() thread wait.
+apply_patch() {
+	local repo="$1" patch="$2"
+	if git -C "${repo}" apply --reverse --check "${patch}" >/dev/null 2>&1; then
+		printf '[deps] %s already patched\n' "${repo}"
+		return 0
+	fi
+	printf '[deps] applying %s\n' "$(basename "${patch}")"
+	git -C "${repo}" apply "${patch}"
+}
+apply_patch "${DEPS}/miniJVM" "${ROOT}/patches/minijvm-x2me.patch"
+
 printf '[deps] done\n'
+

@@ -57,6 +57,15 @@ public class Display {
         private int menuIndex;
         private boolean quitRequested;
 
+        /** Set by repaint(); cleared when the frame loop paints. */
+        private volatile boolean repaintRequested;
+        /** Set when a caller blitted straight into the screen buffer. */
+        private volatile boolean presentRequested;
+        /** Re-entrancy guard: paint(Graphics) is never entered from itself. */
+        private boolean inPaint;
+        /** Serialises paint() and flush() so a frame is never torn mid-blit. */
+        private final Object surfaceLock = new Object();
+
         public static Display getDisplay(MIDlet midlet) {
                 if (instance == null) {
                         instance = new Display();
@@ -73,7 +82,7 @@ public class Display {
                         return;
                 }
                 if (current != null) {
-                        current.hideNotify();
+                        current.onHide();
                         previous = current;
                 }
                 current = disp;
@@ -90,7 +99,7 @@ public class Display {
                         alertDeadline = 0;
                 }
                 if (disp != null) {
-                        disp.showNotify();
+                        disp.onShow();
                         repaint();
                 }
         }
@@ -172,35 +181,90 @@ public class Display {
         }
 
         /**
-         * Paints the current displayable into the shared screen surface and
-         * presents it. Called by the frame loop and by Canvas.repaint().
+         * Requests a repaint. Games routinely call this from inside
+         * {@link Canvas#paint(Graphics)}, so it must only raise a flag: the
+         * host frame loop then calls {@link #paintFrame()} once per frame.
          */
         public void repaint() {
-                if (current == null) {
+                repaintRequested = true;
+        }
+
+        /**
+         * Paints the pending frame (at most once) and presents it. Called by
+         * the host frame loop; also used by Canvas.serviceRepaints().
+         */
+        public void paintFrame() {
+                Displayable target = current;
+                if (target == null) {
                         return;
                 }
-                screenGraphics.reset();
-                current.paint(screenGraphics);
-                if (current.hasCommands()) {
-                        Ui.drawSoftBar(screenGraphics, current, Ui.leftLabel(current),
-                                        Ui.rightCommand(current) != null
-                                                        ? Ui.rightCommand(current).getLabel() : null,
-                                        Ui.centerHint(current));
+                synchronized (surfaceLock) {
+                        if (inPaint) {
+                                return;
+                        }
+                        // Canvases animate: they are re-painted once per frame so
+                        // games that never call repaint() still advance. Static
+                        // screens (Form/List/Alert) only paint when dirty.
+                        boolean animated = target instanceof Canvas;
+                        boolean painted = false;
+                        if (repaintRequested || animated) {
+                                repaintRequested = false;
+                                inPaint = true;
+                                try {
+                                        screenGraphics.reset();
+                                        target.paint(screenGraphics);
+                                        if (target.hasCommands()) {
+                                                Ui.drawSoftBar(screenGraphics, target, Ui.leftLabel(target),
+                                                                Ui.rightCommand(target) != null
+                                                                                ? Ui.rightCommand(target).getLabel() : null,
+                                                                Ui.centerHint(target));
+                                        }
+                                        if (menuOpen) {
+                                                Ui.drawMenu(screenGraphics, target, menuIndex);
+                                        }
+                                        painted = true;
+                                } catch (Throwable t) {
+                                        logThrowable("paint(" + target.getClass().getName() + ")", t);
+                                } finally {
+                                        inPaint = false;
+                                }
+                        }
+                        if (painted || presentRequested) {
+                                presentRequested = false;
+                                Screen.present();
+                        }
                 }
-                if (menuOpen) {
-                        Ui.drawMenu(screenGraphics, current, menuIndex);
-                }
-                Screen.present();
         }
 
         /** Blits an offscreen buffer region to the display (GameCanvas.flushGraphics). */
         public void flush(Image image, int x, int y, int width, int height) {
-                if (image == null) {
+                if (image == null || current == null) {
                         return;
                 }
-                screenGraphics.reset();
-                screenGraphics.drawRegion(image, x, y, width, height, Graphics.TRANS_NONE,
-                                0, 0, Graphics.TOP | Graphics.LEFT);
+                synchronized (surfaceLock) {
+                        screenGraphics.reset();
+                        screenGraphics.drawRegion(image, x, y, width, height, Graphics.TRANS_NONE,
+                                        0, 0, Graphics.TOP | Graphics.LEFT);
+                        presentRequested = true;
+                }
+        }
+
+        /**
+         * Synchronous repaint for games that block on it. A call made from
+         * inside paint() is deferred to the next frame instead of recursing.
+         */
+        public void serviceRepaints() {
+                synchronized (surfaceLock) {
+                        if (inPaint) {
+                                repaintRequested = true;
+                                return;
+                        }
+                }
+                paintFrame();
+        }
+
+        static void logThrowable(String context, Throwable t) {
+                x2me.Log.throwable(context, t);
         }
 
         public void dispatchKeyEvent(int type, int keyCode) {
@@ -220,19 +284,28 @@ public class Display {
                                 }
                                 return;
                         }
-                        switch (type) {
-                                case Native.KEY_EVENT_DOWN:
-                                        canvas.postKeyPressed(keyCode);
-                                        break;
-                                case Native.KEY_EVENT_UP:
-                                        canvas.postKeyReleased(keyCode);
-                                        break;
-                                case Native.KEY_EVENT_REPEAT:
-                                        canvas.postKeyRepeated(keyCode);
-                                        break;
-                                default:
-                                        break;
+                        try {
+                                switch (type) {
+                                        case Native.KEY_EVENT_DOWN:
+                                                canvas.postKeyPressed(keyCode);
+                                                break;
+                                        case Native.KEY_EVENT_UP:
+                                                canvas.postKeyReleased(keyCode);
+                                                break;
+                                        case Native.KEY_EVENT_REPEAT:
+                                                canvas.postKeyRepeated(keyCode);
+                                                break;
+                                        default:
+                                                return;
+                                }
+                        } catch (Throwable t) {
+                                // A throwing keyPressed() must not stop the game loop.
+                                logThrowable("keyPressed(" + canvas.getClass().getName() + ")", t);
                         }
+                        // Canvases own their repaint timing, but a state change
+                        // from input must still reach the screen when the game
+                        // forgets to call repaint() itself.
+                        repaint();
                         return;
                 }
                 if (type == Native.KEY_EVENT_UP) {
@@ -252,18 +325,22 @@ public class Display {
                         return;
                 }
                 Canvas canvas = (Canvas) current;
-                switch (type) {
-                        case Native.POINTER_EVENT_DOWN:
-                                canvas.postPointerPressed(x, y);
-                                break;
-                        case Native.POINTER_EVENT_UP:
-                                canvas.postPointerReleased(x, y);
-                                break;
-                        case Native.POINTER_EVENT_MOVE:
-                                canvas.postPointerDragged(x, y);
-                                break;
-                        default:
-                                return;
+                try {
+                        switch (type) {
+                                case Native.POINTER_EVENT_DOWN:
+                                        canvas.postPointerPressed(x, y);
+                                        break;
+                                case Native.POINTER_EVENT_UP:
+                                        canvas.postPointerReleased(x, y);
+                                        break;
+                                case Native.POINTER_EVENT_MOVE:
+                                        canvas.postPointerDragged(x, y);
+                                        break;
+                                default:
+                                        return;
+                        }
+                } catch (Throwable t) {
+                        logThrowable("pointer(" + canvas.getClass().getName() + ")", t);
                 }
                 repaint();
         }
@@ -325,7 +402,7 @@ public class Display {
                         try {
                                 listener.commandAction(command, current);
                         } catch (Throwable t) {
-                                Native.log("[ui] commandAction failed: " + t);
+                                logThrowable("commandAction", t);
                         }
                 }
                 repaint();

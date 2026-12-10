@@ -1,8 +1,9 @@
 # X2ME - cross-platform J2ME emulator
 # Copyright (C) 2026 The X2ME Contributors
 #
-# Builds the miniJVM C sources (deps/miniJVM/minijvm/c) as a static library
-# without patching the upstream checkout.
+# Builds the miniJVM C sources (deps/miniJVM/minijvm/c) as a static library.
+# The checkout is used as cloned by tools/fetch_deps.sh, which applies
+# patches/minijvm-x2me.patch; this file itself never edits upstream sources.
 
 set(X2ME_MINIJVM_DIR "${CMAKE_SOURCE_DIR}/deps/miniJVM"
     CACHE PATH "Path to a miniJVM checkout")
@@ -61,6 +62,9 @@ if(EMSCRIPTEN)
 	# Emscripten is POSIX-like but does not define __linux__; miniJVM's
 	# platform headers otherwise fall through to the Windows branch.
 	target_compile_definitions(x2me_minijvm PUBLIC __JVM_OS_LINUX__=1)
+	# The VM starts a GC thread and every java.lang.Thread through pthread;
+	# wasm shared memory requires atomics on every translation unit.
+	target_compile_options(x2me_minijvm PRIVATE -pthread)
 	target_link_libraries(x2me_minijvm PUBLIC m)
 else()
 	find_package(Threads REQUIRED)

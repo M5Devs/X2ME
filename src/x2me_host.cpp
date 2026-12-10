@@ -118,7 +118,9 @@ bool Host::init(int width, int height, const std::string& title)
 	}
 	if (renderer_ != nullptr) {
 		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+#ifndef __EMSCRIPTEN__
 		SDL_RenderSetLogicalSize(renderer_, width, height);
+#endif
 		texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
 		                             SDL_TEXTUREACCESS_STREAMING, width, height);
 		if (texture_ == nullptr) {
@@ -137,6 +139,34 @@ bool Host::init(int width, int height, const std::string& title)
 	std::printf("[X2ME] host %dx%d video=%s renderer=%s\n", width, height,
 	            video ? video : "none", renderer_ ? "yes" : "none");
 	return true;
+}
+
+bool Host::resize(int width, int height)
+{
+        if (width < 32 || height < 32 || width > 4096 || height > 4096) {
+                return false;
+        }
+        if (width == width_ && height == height_ && !framebuffer_.empty()) {
+                return true;
+        }
+        width_ = width;
+        height_ = height;
+        framebuffer_.assign(static_cast<size_t>(width) * height, kBackground);
+        if (window_ != nullptr) {
+                SDL_SetWindowSize(window_, width * 2, height * 2);
+        }
+        if (renderer_ != nullptr) {
+                if (texture_ != nullptr) {
+                        SDL_DestroyTexture(texture_);
+                }
+#ifndef __EMSCRIPTEN__
+                SDL_RenderSetLogicalSize(renderer_, width, height);
+#endif
+                texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
+                                             SDL_TEXTUREACCESS_STREAMING, width, height);
+        }
+        std::printf("[X2ME] screen %dx%d\n", width_, height_);
+        return true;
 }
 
 void Host::shutdown()
@@ -173,7 +203,7 @@ void Host::injectDueKeys()
 {
 	while (next_injected_ < injected_.size()) {
 		const InjectedKey& key = injected_[next_injected_];
-		if (key.frame > frame_count_) {
+		if (key.frame > tick_count_) {
 			break;
 		}
 		queueKey(key.type, key.code);
@@ -185,7 +215,7 @@ void Host::injectDuePointers()
 {
 	while (next_injected_pointer_ < injected_pointers_.size()) {
 		const InjectedPointer& pointer = injected_pointers_[next_injected_pointer_];
-		if (pointer.frame > frame_count_) {
+		if (pointer.frame > tick_count_) {
 			break;
 		}
 		queuePointer(pointer.type, pointer.x, pointer.y);
@@ -262,8 +292,9 @@ int Host::pump()
 
 	injectDueKeys();
 	injectDuePointers();
+	tick_count_++;
 
-	if (max_frames_ > 0 && frame_count_ >= max_frames_) {
+	if (max_frames_ > 0 && tick_count_ >= max_frames_) {
 		quit_ = true;
 	}
 	return quit_ ? 1 : 0;
@@ -278,11 +309,20 @@ void Host::present(const int32_t* pixels, int width, int height)
 	}
 	std::memcpy(framebuffer_.data(), pixels, static_cast<size_t>(width) * height * 4);
 	if (renderer_ != nullptr && texture_ != nullptr) {
-		SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4);
-		SDL_RenderClear(renderer_);
-		SDL_RenderCopy(renderer_, texture_, nullptr, nullptr);
+		if (SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4) != 0
+			|| SDL_RenderClear(renderer_) != 0
+			|| SDL_RenderCopy(renderer_, texture_, nullptr, nullptr) != 0) {
+			if (present_failures_++ == 0) {
+				std::fprintf(stderr, "[X2ME] present failed: %s\n", SDL_GetError());
+			}
+		}
 		SDL_RenderPresent(renderer_);
 	}
+#ifdef __EMSCRIPTEN__
+	if (frame_count_ == 0) {
+		std::printf("[X2ME] first frame presented\n");
+	}
+#endif
 	frame_count_++;
 }
 

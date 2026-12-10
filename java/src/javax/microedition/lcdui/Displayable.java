@@ -102,11 +102,13 @@ public abstract class Displayable {
         protected void sizeChanged(int w, int h) {
         }
 
-        void showNotify() {
+        /** Internal hook; Canvas forwards it to its public showNotify(). */
+        void onShow() {
                 sizeChanged(getWidth(), getHeight());
         }
 
-        void hideNotify() {
+        /** Internal hook; Canvas forwards it to its public hideNotify(). */
+        void onHide() {
         }
 
         abstract void paint(Graphics g);

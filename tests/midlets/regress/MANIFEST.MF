@@ -1,0 +1,8 @@
+Manifest-Version: 1.0
+MIDlet-Name: X2ME Repaint Regression
+MIDlet-Version: 1.0
+MIDlet-Vendor: X2ME
+MIDlet-1: Repaint Regression, , test.RepaintMidlet
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+

@@ -48,7 +48,7 @@ public class GameCanvas extends Canvas {
 	}
 
 	@Override
-	public void paint(Graphics g) {
+	protected void paint(Graphics g) {
 		g.drawImage(image, 0, 0, Graphics.LEFT | Graphics.TOP);
 	}
 

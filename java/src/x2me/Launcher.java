@@ -33,18 +33,32 @@ public final class Launcher {
         private static SuiteInfo activeSuite;
         private static MIDlet activeMidlet;
         private static Display activeDisplay;
+        private static final int MAX_FRAME_FAILURES = 600;
+        private static int frameFailures = 0;
         private static int activeFps = 60;
 
         private Launcher() {
         }
 
         public static void main(String[] args) throws Exception {
-                start(args);
+                try {
+                        start(args);
+                } catch (Throwable t) {
+                        logThrowable("Launcher.start", t);
+                        throw t;
+                }
                 if (Native.isWeb()) {
+                        // The browser drives frame()/stop() through its own loop.
                         return;
                 }
-                runLoop(activeDisplay, activeFps);
-                stop();
+                try {
+                        runLoop(activeDisplay, activeFps);
+                } catch (Throwable t) {
+                        logThrowable("Launcher.main", t);
+                        throw t;
+                } finally {
+                        stop();
+                }
         }
 
         public static void start(String[] args) throws Exception {
@@ -99,19 +113,30 @@ public final class Launcher {
                 activeFps = fps;
         }
 
-        /** One browser frame: drain SDL input, tick timers, repaint. */
+        /** One browser frame: drain SDL input, tick timers, paint once, present. */
         public static void frame() {
-                if (activeDisplay == null) {
+                Display display = activeDisplay;
+                if (display == null) {
                         return;
                 }
-                if (Native.pumpEvents() != 0 || activeDisplay.isQuitRequested()) {
-                        stop();
-                        Native.quit();
-                        return;
+                try {
+                        if (Native.pumpEvents() != 0 || display.isQuitRequested()) {
+                                stop();
+                                Native.quit();
+                                return;
+                        }
+                        drainInput(display);
+                        display.tick();
+                        display.paintFrame();
+                } catch (Throwable t) {
+                        // A game exception must not tear the emulator down; the
+                        // browser keeps presenting whatever the last good frame was.
+                        logThrowable("Launcher.frame", t);
+                        if (++frameFailures > MAX_FRAME_FAILURES) {
+                                stop();
+                                Native.quit();
+                        }
                 }
-                drainInput(activeDisplay);
-                activeDisplay.tick();
-                activeDisplay.repaint();
         }
 
         public static void stop() {
@@ -125,7 +150,7 @@ public final class Launcher {
                         try {
                                 midlet.destroyApp(true);
                         } catch (Throwable t) {
-                                Native.log("destroyApp failed: " + t);
+                                logThrowable("destroyApp", t);
                         }
                 }
                 if (suite != null) {
@@ -136,10 +161,19 @@ public final class Launcher {
         private static void runLoop(Display display, int fps) {
                 long frameMillis = Math.max(1, 1000 / Math.max(1, fps));
                 long next = Native.getTicks();
+                int failures = 0;
                 while (Native.pumpEvents() == 0 && !display.isQuitRequested()) {
-                        drainInput(display);
-                        display.tick();
-                        display.repaint();
+                        try {
+                                drainInput(display);
+                                display.tick();
+                                display.paintFrame();
+                                failures = 0;
+                        } catch (Throwable t) {
+                                logThrowable("Launcher.runLoop", t);
+                                if (++failures > MAX_FRAME_FAILURES) {
+                                        return;
+                                }
+                        }
                         next += frameMillis;
                         long now = Native.getTicks();
                         if (next > now) {
@@ -196,5 +230,9 @@ public final class Launcher {
                 } catch (NumberFormatException e) {
                         return fallback;
                 }
+        }
+
+        static void logThrowable(String context, Throwable t) {
+                Log.throwable(context, t);
         }
 }

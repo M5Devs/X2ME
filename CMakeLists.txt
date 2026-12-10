@@ -131,15 +131,23 @@ else()
 endif()
 
 if(EMSCRIPTEN)
-        target_compile_options(x2me PRIVATE -sUSE_SDL=2)
+        # J2ME games commonly spawn a java.lang.Thread for their game loop
+        # (e.g. 2048's Scene.run). miniJVM maps Thread.start() to
+        # pthread_create, so the Web build must provide real workers.
+        target_compile_options(x2me PRIVATE -sUSE_SDL=2 -pthread)
         target_link_options(x2me PRIVATE
                 -sUSE_SDL=2
+                -pthread
                 -sFULL_ES2=1
                 -sALLOW_MEMORY_GROWTH=1
                 -sFORCE_FILESYSTEM=1
                 -sEXIT_RUNTIME=0
+                -sSTACK_SIZE=2097152
+                -sDEFAULT_PTHREAD_STACK_SIZE=2097152
+                -sPTHREAD_POOL_SIZE=8
+                -sPTHREAD_POOL_SIZE_STRICT=0
                 -sEXPORTED_RUNTIME_METHODS=['ccall','FS','IDBFS']
-                -sEXPORTED_FUNCTIONS=['_main','_x2me_boot_jar','_x2me_key_event','_x2me_pointer_event']
+                -sEXPORTED_FUNCTIONS=['_main','_x2me_boot_jar','_x2me_key_event','_x2me_pointer_event','_x2me_frame_count','_x2me_framebuffer_ptr','_x2me_framebuffer_bytes','_x2me_set_screen_size','_x2me_detect_screen']
                 -lidbfs.js
                 "--preload-file=${X2ME_BOOT_JAR}@/assets/minijvm_rt.jar"
                 "--preload-file=${X2ME_APP_JAR}@/assets/x2me.jar")

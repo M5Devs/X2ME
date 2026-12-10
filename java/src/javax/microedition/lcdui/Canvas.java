@@ -85,6 +85,11 @@ public abstract class Canvas extends Displayable {
 		return true;
 	}
 
+	/**
+	 * Requests a repaint. Deliberately non-blocking: many MIDlets call
+	 * repaint() from inside paint() to drive an animation loop, so the actual
+	 * paint runs once per frame from the host loop.
+	 */
 	public void repaint() {
 		Display.getDisplay(null).repaint();
 	}
@@ -93,8 +98,13 @@ public abstract class Canvas extends Displayable {
 		Display.getDisplay(null).repaint();
 	}
 
+	/**
+	 * Blocks until the pending repaint has been painted. Called from inside
+	 * paint() the request is deferred to the next frame instead of recursing
+	 * into paint() on the same stack.
+	 */
 	public void serviceRepaints() {
-		Display.getDisplay(null).repaint();
+		Display.getDisplay(null).serviceRepaints();
 	}
 
 	public void setFullScreenMode(boolean mode) {
@@ -118,7 +128,7 @@ public abstract class Canvas extends Displayable {
 	}
 
 
-	public static int getGameAction(int keyCode) {
+	public int getGameAction(int keyCode) {
 		switch (keyCode) {
 			case KEY_UP:
 			case KEY_NUM2:
@@ -148,7 +158,7 @@ public abstract class Canvas extends Displayable {
 		}
 	}
 
-	public static String getKeyName(int keyCode) {
+	public String getKeyName(int keyCode) {
 		switch (keyCode) {
 			case KEY_UP: return "UP";
 			case KEY_DOWN: return "DOWN";
@@ -168,7 +178,7 @@ public abstract class Canvas extends Displayable {
 		}
 	}
 
-	public static int getKeyCode(int gameAction) {
+	public int getKeyCode(int gameAction) {
 		switch (gameAction) {
 			case UP:
 				return KEY_UP;
@@ -200,6 +210,24 @@ public abstract class Canvas extends Displayable {
 	}
 
 	protected void keyRepeated(int keyCode) {
+	}
+
+	/** Called by the system when this canvas becomes the current screen. */
+	protected void showNotify() {
+	}
+
+	/** Called by the system when this canvas is no longer current. */
+	protected void hideNotify() {
+	}
+
+	void onShow() {
+		super.onShow();
+		showNotify();
+	}
+
+	void onHide() {
+		hideNotify();
+		super.onHide();
 	}
 
 	/** Called by the display for every host key-down event. */

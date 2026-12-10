@@ -69,6 +69,8 @@ public:
 	~Host();
 
 	bool init(int width, int height, const std::string& title);
+	/** Resizes the framebuffer and texture; safe before or between boots. */
+	bool resize(int width, int height);
 	void shutdown();
 
 	/** Pumps SDL events. Returns 1 when the app should exit. */
@@ -93,6 +95,10 @@ public:
 
 	void saveScreenshot(const std::string& path) const;
 	uint64_t frameHash() const;
+	SDL_Window* window() const { return window_; }
+	SDL_Renderer* renderer() const { return renderer_; }
+	const uint32_t* framebufferData() const { return framebuffer_.data(); }
+	size_t framebufferBytes() const { return framebuffer_.size() * sizeof(uint32_t); }
 	uint32_t nonBackgroundPixels() const;
 	int frameCount() const { return frame_count_; }
 
@@ -116,6 +122,10 @@ private:
 	int height_ = 0;
 	bool quit_ = false;
 	int frame_count_ = 0;
+	/* Host iterations; drives --frames and --inject so event-driven
+	 * games that paint rarely still terminate and receive keys. */
+	int tick_count_ = 0;
+	int present_failures_ = 0;
 	int max_frames_ = 0;
 };
 

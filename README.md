@@ -143,18 +143,22 @@ java/src/com/example/poc/PocMidlet.java
 tests/midlets/phase2/   external-MIDlet acceptance suite (jar + JAD + manifest)
 tests/midlets/phase3/   LCDUI + media + Nokia acceptance suite
 tests/midlets/phase4/   M3G + Mascot + touch + JSR-75 + GLES2 suite
+tests/midlets/regress/  stack-overflow + re-entrant repaint regression suite
 web/index.html          browser frontend: drag/drop, keypad, IDBFS
 web/dist/               generated WebAssembly bundle (not committed)
 tests/assets/           PNG sprites decoded from the jar
 tools/build_jars.sh     builds minijvm_rt.jar + x2me.jar
 tools/build_web.sh      Emscripten build → web/dist
+tools/serve_web.py      static server with application/wasm + COOP/COEP
 tools/build_test_midlet.sh  builds build/test/phase2.jar
 tools/build_phase3_midlet.sh  builds build/test/phase3.jar
 tools/build_phase4_midlet.sh  builds build/test/phase4.jar
 tools/verify_phase2.sh  headless external-MIDlet verification
 tools/verify_phase3.sh  headless LCDUI/media/Nokia verification
 tools/verify_phase4.sh  headless M3G/Mascot/touch/JSR-75/GLES2 verification
+tools/verify_regress.sh headless stack-overflow / repaint regression verification
 tools/fetch_deps.sh     clones pinned miniJVM / J2ME-Loader revisions
+patches/                local patches applied to the pinned deps
 deps/                   reference checkouts (not committed)
 ```
 
@@ -247,29 +251,54 @@ Install the Emscripten SDK, then run:
 ```bash
 source /path/to/emsdk/emsdk_env.sh
 ./tools/build_web.sh          # builds build-web and copies web/dist/
-python3 -m http.server 8000 -d web/dist
-# open http://localhost:8000
+python3 tools/serve_web.py --port 12000
+# open http://localhost:12000
 ```
 
 `emcmake cmake` uses the Emscripten toolchain, links SDL2 through
 `-sUSE_SDL=2`, preloads the two JARs into `/assets`, and exports
-`x2me_boot_jar`, `x2me_key_event` and `x2me_pointer_event` for the frontend.
-The browser bundle includes `index.html`, `x2me.js`, `x2me.wasm` and
+`x2me_boot_jar`, `x2me_key_event`, `x2me_pointer_event`, `x2me_frame_count`,
+`x2me_framebuffer_ptr`, `x2me_set_screen_size` and `x2me_detect_screen` for the
+frontend. The browser bundle includes `index.html`, `x2me.js`, `x2me.wasm` and
 `x2me.data`; opening `index.html` through a local HTTP server is required
 (browsers block `file://` workers/WebAssembly fetches).
 
 The page starts the built-in PoC so the screen is alive immediately. Drop a
 `.jar` anywhere, or use **Open .jar**; an optional `.jad` can be loaded
 alongside it. `web/index.html` maps arrows/Enter to J2ME keys, shows a virtual
-D-pad on small screens, forwards canvas pointer events, and mounts IDBFS at
-`/data` + `/rms` for persistent savegames. For scripted tests, append
-`?jar=/game.jar` (and optionally `?jad=/game.jad`) to boot a URL-served suite.
+D-pad plus softkeys on small screens, forwards canvas pointer events, and
+mounts IDBFS at `/data` + `/rms` for persistent savegames. For scripted tests,
+append `?jar=/game.jar` (and optionally `?jad=/game.jad` and `?size=320x240`)
+to boot a URL-served suite.
 
-The WebAssembly build deliberately runs without `-pthread`: Emscripten's SDL2
-port then uses the main browser thread, so the bundle works on ordinary static
-hosts without `SharedArrayBuffer`/COOP+COEP. miniJVM's optional GC worker
-cannot start in that mode; allocation still works, and short/medium sessions
-are unaffected.
+### Threads, COOP/COEP and the screen size
+
+Games commonly start a `java.lang.Thread` for their game loop, which miniJVM
+maps to `pthread_create`, so the Web build is compiled with `-pthread`. That
+requires `SharedArrayBuffer`, and therefore a cross-origin isolated page:
+serve the bundle with
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+`tools/serve_web.py` does that and sets `application/wasm` for the module.
+`-sSTACK_SIZE` and `-sDEFAULT_PTHREAD_STACK_SIZE` are both 2 MB so a deep Java
+call chain raises `java.lang.StackOverflowError` instead of overrunning the
+native stack.
+
+The screen defaults to 240×320 and can be changed from the **Screen** selector.
+`x2me_detect_screen` reports the game's own preference when its manifest
+carries a `Nokia-MIDlet-Original-Display-Size` or `MIDlet-Screen-Size`
+attribute; the selector still wins.
+
+To try it on a phone, tunnel the local port:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:12000     # https://<name>.trycloudflare.com
+```
+
 
 ## Desktop packaging
 

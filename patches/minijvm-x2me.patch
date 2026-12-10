@@ -1,0 +1,186 @@
+diff --git a/minijvm/c/jvm/global.c b/minijvm/c/jvm/global.c
+index 08ac10df..e9cfe98d 100644
+--- a/minijvm/c/jvm/global.c
++++ b/minijvm/c/jvm/global.c
+@@ -131,6 +131,7 @@ const c8 *STRS_CLASS_EXCEPTION[] = {
+     STR_CLASS_JAVA_LANG_ILLEGALACCESSERROR,
+     STR_CLASS_JAVA_LANG_INCOMPATIBLECLASSCHANGEERROR,
+     "java.lang.UnsatisfiedLinkError",
++    "java.lang.StackOverflowError",
+ };
+ 
+ c8 *INST_NAME[] = {
+diff --git a/minijvm/c/jvm/interpreter.c b/minijvm/c/jvm/interpreter.c
+index 2ff5d941..75dfb5c7 100755
+--- a/minijvm/c/jvm/interpreter.c
++++ b/minijvm/c/jvm/interpreter.c
+@@ -614,6 +614,30 @@ static s32 _finish_compiled_call(MethodInfo *method, Runtime *r, s32 ret) {
+     return ret;
+ }
+ 
++/* A MIDlet that recurses without bound used to abort the whole emulator here
++ * (exit(1)), which on Web tears down the page. Report the Java frames and raise
++ * a catchable java.lang.StackOverflowError instead. */
++static s32 x2me_stack_overflow(Runtime *r) {
++    jvm_printf("[X2ME] java.lang.StackOverflowError at call depth %d\n", r->depth);
++    s32 shown = 0;
++    for (Runtime *p = r; p != NULL && shown < 48; p = p->parent) {
++        if (p->method == NULL) {
++            continue;
++        }
++        jvm_printf("    at %s.%s(%s)\n", utf8_cstr(p->method->_this_class->name),
++                   utf8_cstr(p->method->name), utf8_cstr(p->method->descriptor));
++        shown++;
++    }
++    if (shown == 48) {
++        jvm_printf("    ... (truncated)\n");
++    }
++    /* Building the exception runs its <init>, i.e. more Java frames. Reset the
++     * counter for this dead frame so the constructor is not itself refused. */
++    r->depth = 0;
++    exception_throw(JVM_EXCEPTION_STACKOVERFLOW, r, NULL);
++    return RUNTIME_STATUS_EXCEPTION;
++}
++
+ s32 execute_method_impl(MethodInfo *method, Runtime *pruntime) {
+ #if _JVM_DEBUG_METHOD_PROFILE || _JVM_DEBUG_SLOW_CALL_PROFILE
+     s64 start_time = nanoTime();
+@@ -630,6 +654,16 @@ s32 execute_method_impl(MethodInfo *method, Runtime *pruntime) {
+     //start
+     ret = RUNTIME_STATUS_NORMAL;
+     r = runtime_create_inl(pruntime);
++    if (r->depth > MAX_JAVA_FRAME_DEPTH) {
++        /* the trace builder walks this frame, so give it a usable clazz/pc */
++        r->clazz = method->_this_class;
++        r->method = method;
++        if (method->converted_code) {
++            r->pc = method->converted_code->code;
++        }
++        ret = x2me_stack_overflow(r);
++        goto label_done;
++    }
+ #if _JVM_DEBUG_SLOW_CALL_PROFILE
+     r->slow_profile_start_at = start_time;
+     r->slow_profile_child_spent = 0;
+@@ -670,10 +704,10 @@ s32 execute_method_impl(MethodInfo *method, Runtime *pruntime) {
+              * localvar_init below raises sp by max(max_locals, para_slots) - para_slots,
+              * so the reserve must be part of the bound or deep frames can overrun. */
+             s32 local_reserve = ca->max_locals > method->para_slots ? ca->max_locals - method->para_slots : 0;
+-            if (stack->max_size < (stack->sp - stack->store) + local_reserve + ca->max_stack) {
+-                jvm_printf("Stack overflow :\n");
+-                print_runtime_stack(r);
+-                exit(1);
++            /* keep headroom for the exception ref the overflow handler pushes */
++            if (stack->max_size - 32 < (stack->sp - stack->store) + local_reserve + ca->max_stack) {
++                ret = x2me_stack_overflow(r);
++                goto label_done;
+             }
+             r->pc = ca->code;
+ 
+@@ -4358,6 +4392,7 @@ s32 execute_method_impl(MethodInfo *method, Runtime *pruntime) {
+         && IS_JDWP_ENABLED(r) && jdwp_client_count(r->jvm->jdwpserver)) {
+         jdwp_check_debug_step_on_return(r);
+     }
++label_done:
+     runtime_destroy_inl(r);
+     pruntime->son = NULL; //must clear , required for getLastSon()
+ 
+diff --git a/minijvm/c/jvm/jvm.c b/minijvm/c/jvm/jvm.c
+index 28c0fbb8..9d51fdf9 100644
+--- a/minijvm/c/jvm/jvm.c
++++ b/minijvm/c/jvm/jvm.c
+@@ -1096,19 +1096,26 @@ void jvm_destroy(MiniJVM *jvm) {
+     }
+     runtime_destroy(parent);
+     parent = NULL;
+-    while (threadlist_count_none_daemon(jvm) > 0 && !jvm->collector->exit_flag) {
++    /* Signal every live thread first: a MIDlet game loop parked in
++     * Thread.sleep() or Object.wait() would otherwise keep the VM alive
++     * forever, because nothing sets is_stop while we wait for it. */
++    set_jvm_state(jvm, JVM_STATUS_STOPED);
++    thread_stop_all(jvm);
++
++    s32 waited = 0;
++    while (threadlist_count_none_daemon(jvm) > 0 && !jvm->collector->exit_flag && waited < 5000) {
+         //wait for other thread over ,
+         threadSleep(20);
++        waited += 20;
+     }
+-    set_jvm_state(jvm, JVM_STATUS_STOPED);
+-    //waiting for daemon thread terminate
+-    thread_stop_all(jvm);
+ 
+ #if _JVM_DEBUG_LOG_LEVEL > 0
+     jvm_printf("[INFO]waitting for thread terminate\n");
+ #endif
+-    while (threadlist_count_active(jvm) > 0) {
++    waited = 0;
++    while (threadlist_count_active(jvm) > 0 && waited < 5000) {
+         threadSleep(20);
++        waited += 20;
+     }
+ 
+     jdwp_stop_server(jvm);
+diff --git a/minijvm/c/jvm/jvm.h b/minijvm/c/jvm/jvm.h
+index f64556ab..d0ae315b 100644
+--- a/minijvm/c/jvm/jvm.h
++++ b/minijvm/c/jvm/jvm.h
+@@ -40,7 +40,13 @@ extern "C" {
+ #define GARBAGE_OVERLOAD_DEFAULT 80  // overload of max heap size ,will active garbage collection
+ #define GARBAGE_PERIOD_MS_DEFAULT 10 * 1000
+ #define MAX_HEAP_SIZE_DEFAULT  256 * 1024 * 1024
+-#define MAX_STACK_SIZE_DEFAULT 4096
++#define MAX_STACK_SIZE_DEFAULT 16384
++/* Every Java frame is a C frame in the interpreter. Keep the chain shallow
++ * enough that the host stack (2 MB on Web/Emscripten) survives deep enough to
++ * raise java.lang.StackOverflowError instead of crashing the process. */
++#ifndef MAX_JAVA_FRAME_DEPTH
++#define MAX_JAVA_FRAME_DEPTH 512
++#endif
+ 
+ 
+ //#pragma GCC diagnostic error "-Wframe-larger-than="
+@@ -480,6 +486,7 @@ enum {
+     JVM_EXCEPTION_ILLEGALACCESS,
+     JVM_EXCEPTION_INCOMPATIBLECLASSCHANGE,
+     JVM_EXCEPTION_UNSATISFIEDLINK,
++    JVM_EXCEPTION_STACKOVERFLOW,
+ };
+ 
+ enum {
+@@ -1697,6 +1704,7 @@ struct _Runtime {
+     MemoryBlock *lock;
+     Runtime *son; //sub method's runtime
+     Runtime *parent; //father method's runtime
++    s32 depth; //java call depth, 0 for a thread root
+     RuntimeStack *stack;
+     LocalVarItem *localvar;
+     __refer jit_exception_jump_ptr;
+diff --git a/minijvm/c/jvm/jvm_util.c b/minijvm/c/jvm/jvm_util.c
+index b9b89b9d..b39b7597 100644
+--- a/minijvm/c/jvm/jvm_util.c
++++ b/minijvm/c/jvm/jvm_util.c
+@@ -787,7 +787,10 @@ thrd_t jthread_start(Instance *ins, Runtime *parent) {
+         //releases threads that appeared while it was running
+         jthread_suspend(runtime);
+     }
+-    thrd_create(&runtime->thrd_info->pthread, jthread_run, runtime);
++    int rc = thrd_create(&runtime->thrd_info->pthread, jthread_run, runtime);
++    if (rc != thrd_success) {
++        jvm_printf("[minijvm] ERROR: cannot create native thread (rc=%d)\n", rc);
++    }
+     return runtime->thrd_info->pthread;
+ }
+ 
+diff --git a/minijvm/c/jvm/jvm_util.h b/minijvm/c/jvm/jvm_util.h
+index 0bb2d17e..0b73ae71 100644
+--- a/minijvm/c/jvm/jvm_util.h
++++ b/minijvm/c/jvm/jvm_util.h
+@@ -374,6 +374,7 @@ static inline Runtime *runtime_create_inl(Runtime *parent) {
+         runtime->parent = parent;
+         parent->son = runtime;
+     }
++    runtime->depth = parent ? parent->depth + 1 : 0;
+     runtime->jdwp_bp_skip_pc = NULL; //pooled runtime may carry a stale skip pc
+     return runtime;
+ }

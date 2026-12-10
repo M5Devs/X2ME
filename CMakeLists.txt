@@ -147,7 +147,7 @@ if(EMSCRIPTEN)
                 -sPTHREAD_POOL_SIZE=8
                 -sPTHREAD_POOL_SIZE_STRICT=0
                 -sEXPORTED_RUNTIME_METHODS=['ccall','FS','IDBFS']
-                -sEXPORTED_FUNCTIONS=['_main','_x2me_boot_jar','_x2me_key_event','_x2me_pointer_event','_x2me_frame_count','_x2me_framebuffer_ptr','_x2me_framebuffer_bytes','_x2me_set_screen_size','_x2me_detect_screen']
+                -sEXPORTED_FUNCTIONS=['_main','_x2me_boot_jar','_x2me_key_event','_x2me_pointer_event','_x2me_web_key','_x2me_frame_count','_x2me_framebuffer_ptr','_x2me_framebuffer_bytes','_x2me_set_screen_size','_x2me_detect_screen']
                 -lidbfs.js
                 "--preload-file=${X2ME_BOOT_JAR}@/assets/minijvm_rt.jar"
                 "--preload-file=${X2ME_APP_JAR}@/assets/x2me.jar")

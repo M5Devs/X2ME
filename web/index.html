@@ -49,6 +49,11 @@ button:active { transform:translateY(1px); }
 .pad { display:grid; grid-template-columns:repeat(3, 56px); grid-template-rows:repeat(3, 56px);
        gap:8px; justify-content:center; user-select:none; }
 .pad button { padding:0; font-size:18px; border-radius:14px; touch-action:none; }
+/* Instant press feedback: the key state is sent on pointerdown, so the visual
+   has to be synchronous too or the pad feels dead on a phone. */
+.pad button.pressed, .soft button.pressed, .numpad button.pressed {
+        background:linear-gradient(135deg, #2b6cff, #7a4dff); border-color:transparent;
+        color:#fff; transform:scale(.96); box-shadow:0 0 0 2px rgba(122,77,255,.45) inset; }
 .pad .up { grid-area:1/2; } .pad .left { grid-area:2/1; } .pad .fire { grid-area:2/2; }
 .pad .right { grid-area:2/3; } .pad .down { grid-area:3/2; }
 .soft { display:flex; gap:8px; justify-content:space-between; margin-top:10px; }
@@ -147,15 +152,35 @@ h2 { font-size:13px; text-transform:uppercase; letter-spacing:.12em; color:var(-
   const numpad = document.getElementById('numpad');
   const coiEl = document.getElementById('coi');
   if (!window.crossOriginIsolated) coiEl.classList.add('show');
+
+  // SDL2 creates its WebGL context on this canvas.  Asking for it here first
+  // makes the browser hand the same context back with preserveDrawingBuffer
+  // set: without it the drawing buffer is discarded after every composite, so
+  // any frame the compositor shows between two draws is black (visible flicker
+  // on Android).  getContext() returns the existing context and ignores the
+  // second attribute set, which is exactly what we want.
+  (function preserveFrames() {
+    const attrs = { alpha: false, depth: false, stencil: false, antialias: false,
+                    preserveDrawingBuffer: true, powerPreference: 'default' };
+    const glCanvas = document.getElementById('canvas');
+    try {
+      const gl = glCanvas.getContext('webgl', attrs) || glCanvas.getContext('experimental-webgl', attrs);
+      if (!gl) log('[gl] no WebGL context; SDL will create its own');
+    } catch (e) {
+      log('[gl] context pre-create failed: ' + e);
+    }
+  })();
   let moduleReady = false;
   let pending = null;
   const params = new URLSearchParams(location.search);
   const autoJar = params.get('jar');
   const autoJad = params.get('jad');
   const autoSize = params.get('size');
+  let bootSize = null;
   if (autoSize) {
     const parsed = parseSize(autoSize);
     if (parsed) {
+      bootSize = parsed;
       const option = document.createElement('option');
       option.value = autoSize;
       option.textContent = parsed[0] + '×' + parsed[1];
@@ -173,6 +198,9 @@ h2 { font-size:13px; text-transform:uppercase; letter-spacing:.12em; color:var(-
 
   window.Module = {
     canvas: document.getElementById('canvas'),
+    // Read by main() before SDL is initialised, so an explicit ?size= never
+    // costs a resize after the host exists.
+    x2meScreenSize: bootSize,
     print: (t) => log(t),
     printErr: (t) => log('[err] ' + t),
     onRuntimeInitialized: () => {
@@ -288,11 +316,14 @@ h2 { font-size:13px; text-transform:uppercase; letter-spacing:.12em; color:var(-
   function applySize(w, h) {
     screenW = w;
     screenH = h;
-    const canvasEl = document.getElementById('canvas');
-    canvasEl.width = w;
-    canvasEl.height = h;
-    canvasEl.style.aspectRatio = w + ' / ' + h;
-    Module.ccall('x2me_set_screen_size', 'number', ['number', 'number'], [w, h]);
+    // SDL owns canvas.width/height (it allocates them from the window size).
+    // Writing them here too leaves the WebGL viewport and the backing store
+    // disagreeing for a frame, which is the other half of the flicker.
+    document.getElementById('canvas').style.aspectRatio = w + ' / ' + h;
+    Module.x2meScreenSize = [w, h];
+    if (moduleReady) {
+      Module.ccall('x2me_set_screen_size', 'number', ['number', 'number'], [w, h]);
+    }
   }
 
   function applyScreenSize() {
@@ -331,34 +362,66 @@ h2 { font-size:13px; text-transform:uppercase; letter-spacing:.12em; color:var(-
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', (e) => { e.preventDefault(); collectFiles(e.dataTransfer.files); });
 
-  const key = (type, code) => Module.ccall('x2me_key_event', null, ['number', 'number'], [type, code]);
-  // Hold-to-repeat works because touchstart only fires once; touchend releases.
-  // preventDefault() on both ends stops scrolling, zooming and the synthetic
-  // mouse events that would otherwise double-fire the key.
+  // Physical keyboard: DOM key events only, never used by the on-screen pad.
+  const key = (type, code) => {
+    if (moduleReady) Module.ccall('x2me_key_event', null, ['number', 'number'], [type, code]);
+  };
+
+  // On-screen pad: straight into the VM's input queue through x2me_web_key().
+  // Pointer events (not touch events) with pointer capture mean one code path
+  // for finger, mouse and stylus, the release always lands on the button that
+  // took the press, and no synthetic KeyboardEvent has to survive Android
+  // Chrome's focus handling.
+  const sendPadKey = (code, down) => {
+    if (typeof Module._x2me_web_key === 'function') {
+      Module._x2me_web_key(code, down ? 1 : 0);
+    } else if (moduleReady) {
+      Module.ccall('x2me_web_key', null, ['number', 'number'], [code, down ? 1 : 0]);
+    }
+  };
+
+  const heldKeys = new Map();   // pointerId -> { code, button }
+  const releaseKey = (pointerId) => {
+    const held = heldKeys.get(pointerId);
+    if (!held) return;
+    heldKeys.delete(pointerId);
+    held.button.classList.remove('pressed');
+    sendPadKey(held.code, false);
+  };
+  const releaseAll = () => {
+    for (const pointerId of Array.from(heldKeys.keys())) releaseKey(pointerId);
+  };
+
   document.querySelectorAll('[data-key]').forEach((button) => {
     const code = Number(button.dataset.key);
-    let held = false;
-    let lastTouch = 0;
     const press = (e) => {
+      if (heldKeys.has(e.pointerId)) return;
       if (e.cancelable) e.preventDefault();
-      if (held) return;
-      held = true;
-      key(1, code);
+      heldKeys.set(e.pointerId, { code, button });
+      button.classList.add('pressed');
+      try { button.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      sendPadKey(code, true);
     };
     const release = (e) => {
       if (e && e.cancelable) e.preventDefault();
-      if (!held) return;
-      held = false;
-      key(2, code);
+      releaseKey(e ? e.pointerId : null);
     };
-    button.addEventListener('touchstart', (e) => { lastTouch = Date.now(); press(e); }, { passive: false });
-    button.addEventListener('touchend', release, { passive: false });
-    button.addEventListener('touchcancel', release, { passive: false });
-    button.addEventListener('mousedown', (e) => { if (Date.now() - lastTouch > 700) press(e); });
-    button.addEventListener('mouseup', (e) => { if (Date.now() - lastTouch > 700) release(e); });
-    button.addEventListener('mouseleave', (e) => { if (Date.now() - lastTouch > 700) release(e); });
+    button.addEventListener('pointerdown', press);
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    // Only reached when capture failed; with capture the pointer stays on the
+    // button until pointerup, so sliding a thumb off does not drop the key.
+    button.addEventListener('pointerleave', (e) => {
+      if (!button.hasPointerCapture || !button.hasPointerCapture(e.pointerId)) release(e);
+    });
+    button.addEventListener('lostpointercapture', release);
     button.addEventListener('contextmenu', (e) => e.preventDefault());
   });
+
+  // A backgrounded tab or a stolen focus must not leave a key stuck down.
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
   document.getElementById('keypad-toggle').addEventListener('click', () => keypad.classList.toggle('on'));
   document.getElementById('numpad-toggle').addEventListener('click', () => numpad.classList.toggle('on'));
   document.getElementById('sync').addEventListener('click', syncFiles);

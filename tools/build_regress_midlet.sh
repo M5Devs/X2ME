@@ -45,4 +45,11 @@ SIZE=$(wc -c < "$OUT/regress.jar")
 sed -i.bak "s/^MIDlet-Jar-Size: .*/MIDlet-Jar-Size: $SIZE/" "$OUT/regress.jad"
 rm -f "$OUT/regress.jad.bak"
 
+# Same classes with the keypad MIDlet as the entry point, so the harness can
+# inject the codes the web keypad sends.
+sed 's/^MIDlet-1: .*/MIDlet-1: Key Map Regression, , test.KeyMapMidlet/' \
+        "$SRC/MANIFEST.MF" > "$OUT/keymap-manifest.mf"
+jar cfm "$OUT/keymap.jar" "$OUT/keymap-manifest.mf" -C "$CLASSES" .
+rm -f "$OUT/keymap-manifest.mf"
+
 echo "[regress-midlet] $OUT/regress.jar ($SIZE bytes)"

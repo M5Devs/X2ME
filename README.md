@@ -257,9 +257,9 @@ python3 tools/serve_web.py --port 12000
 
 `emcmake cmake` uses the Emscripten toolchain, links SDL2 through
 `-sUSE_SDL=2`, preloads the two JARs into `/assets`, and exports
-`x2me_boot_jar`, `x2me_key_event`, `x2me_pointer_event`, `x2me_frame_count`,
-`x2me_framebuffer_ptr`, `x2me_set_screen_size` and `x2me_detect_screen` for the
-frontend. The browser bundle includes `index.html`, `x2me.js`, `x2me.wasm` and
+`x2me_boot_jar`, `x2me_key_event`, `x2me_web_key`, `x2me_pointer_event`,
+`x2me_frame_count`, `x2me_framebuffer_ptr`, `x2me_set_screen_size` and
+`x2me_detect_screen` for the frontend. The browser bundle includes `index.html`, `x2me.js`, `x2me.wasm` and
 `x2me.data`; opening `index.html` through a local HTTP server is required
 (browsers block `file://` workers/WebAssembly fetches).
 
@@ -268,8 +268,20 @@ The page starts the built-in PoC so the screen is alive immediately. Drop a
 alongside it. `web/index.html` maps arrows/Enter to J2ME keys, shows a virtual
 D-pad plus softkeys on small screens, forwards canvas pointer events, and
 mounts IDBFS at `/data` + `/rms` for persistent savegames. For scripted tests,
-append `?jar=/game.jar` (and optionally `?jad=/game.jad` and `?size=320x240`)
-to boot a URL-served suite.
+append `?jar=jars/game.jar` (and optionally `?jad=/game.jad` and `?size=320x240`)
+to boot a URL-served suite. Any `.jar` placed in `web/jars/` is copied into
+`web/dist/jars/` by the build; that directory is git-ignored, so test games are
+never committed.
+
+### On-screen pad
+
+Every pad button is a `pointerdown`/`pointerup` pair (with pointer capture)
+that calls `x2me_web_key(keycode, down)` directly: no synthetic `KeyboardEvent`
+is involved, so a lost focus, a scroll gesture or Android Chrome's input
+handling cannot swallow a press. Releasing on `pointercancel`,
+`lostpointercapture`, `blur` and a hidden tab means a key can never stay stuck
+down. Presses are tracked per pointer id, so two thumbs on the D-pad and Fire
+work at the same time.
 
 ### Threads, COOP/COEP and the screen size
 
@@ -291,7 +303,33 @@ native stack.
 The screen defaults to 240×320 and can be changed from the **Screen** selector.
 `x2me_detect_screen` reports the game's own preference when its manifest
 carries a `Nokia-MIDlet-Original-Display-Size` or `MIDlet-Screen-Size`
-attribute; the selector still wins.
+attribute; the selector still wins. `?size=` is read by `main()` before SDL
+starts, so an explicit size costs no resize and never flashes a second
+geometry.
+
+### Presentation and flicker
+
+`Host::present()` copies the finished Java frame into one buffer and only then
+uploads it to the streaming texture, so a half-painted frame is never visible.
+It does not clear the renderer: the texture covers the whole target, and a
+`SDL_RenderClear` in between is exactly the black window Android composites as
+flicker. The page also pre-creates the WebGL context with
+`preserveDrawingBuffer: true`; without it the browser may discard the drawing
+buffer between two `SDL_RenderPresent` calls and show black.
+
+WebGL only exists on the browser's main thread, so a game that repaints from a
+Java `Thread` (1942 runs its whole loop in one) cannot upload its own frames.
+`present()` records the frame and returns; the rAF loop calls
+`flushPendingPresent()` on the main thread, which does the upload and blit.
+
+`tools/web_probe.py` drives a headless Chromium over CDP to check a running
+bundle: it prints the browser console and the page's console pane, evaluates
+JS, and can save a screenshot.
+
+```bash
+python3 tools/web_probe.py 'http://127.0.0.1:12000/?jar=jars/2048.jar' \
+    --wait 8 --expect 'suite: 2048' --screenshot /tmp/x2me.png
+```
 
 To try it on a phone, tunnel the local port:
 

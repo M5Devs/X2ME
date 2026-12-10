@@ -76,6 +76,12 @@ public:
 	/** Pumps SDL events. Returns 1 when the app should exit. */
 	int pump();
 	void present(const int32_t* pixels, int width, int height);
+	/**
+	 * Uploads and shows the frame the last present() left behind. present()
+	 * already does this on the render thread; the main loop calls it to publish
+	 * frames produced by a Java Thread, which cannot touch the renderer.
+	 */
+	void flushPendingPresent();
 
 	int width() const { return width_; }
 	int height() const { return height_; }
@@ -103,6 +109,7 @@ public:
 	int frameCount() const { return frame_count_; }
 
 private:
+	void drawTexture();
 	void queueKey(int type, int code);
 	void queuePointer(int type, int x, int y);
 	void injectDueKeys();
@@ -127,6 +134,9 @@ private:
 	int tick_count_ = 0;
 	int present_failures_ = 0;
 	int max_frames_ = 0;
+	/* Set by present(); cleared by the blit. A frame produced on a worker
+	 * thread stays dirty until the main loop publishes it. */
+	bool frame_dirty_ = false;
 };
 
 Host& host();

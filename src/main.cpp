@@ -38,6 +38,21 @@
 
 namespace {
 
+#ifdef __EMSCRIPTEN__
+/* The page sets Module.x2meScreenSize from ?size= before x2me.js runs, so the
+ * host is created at the final geometry instead of resizing right after init. */
+EM_JS(int, x2meWebScreenHint, (), {
+	if (typeof Module === 'undefined' || !Module.x2meScreenSize) {
+		return 0;
+	}
+	var size = Module.x2meScreenSize;
+	if (!size || size.length < 2) {
+		return 0;
+	}
+	return ((size[0] & 0xFFFF) << 16) | (size[1] & 0xFFFF);
+});
+#endif
+
 struct Options {
 	std::string boot_jar = X2ME_DEFAULT_BOOT_JAR;
 	std::string app_jar = X2ME_DEFAULT_APP_JAR;
@@ -544,6 +559,9 @@ void webFrame(void*)
 		std::fprintf(stderr, "[X2ME] frame failed (status %d)\n", status);
 		x2me::host().requestQuit();
 	}
+	/* Frames painted by a Java Thread are uploaded here, on the thread that
+	 * owns the WebGL context. */
+	x2me::host().flushPendingPresent();
 	if (x2me::host().quitRequested()) {
 		call_method(g_web_jvm, const_cast<char*>("x2me.Launcher"),
 		            const_cast<char*>("stop"), const_cast<char*>("()V"), nullptr);
@@ -563,6 +581,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE int x2me_boot_jar(const char* jar, const char* j
 extern "C" EMSCRIPTEN_KEEPALIVE void x2me_key_event(int type, int code)
 {
 	x2me::host().queueExternalKey(type, code);
+}
+
+/* Virtual keypad: one call per press and release, no DOM keyboard events, so
+ * a lost focus or a synthetic-event filter cannot swallow input. */
+extern "C" EMSCRIPTEN_KEEPALIVE void x2me_web_key(int j2me_keycode, int is_down)
+{
+	x2me::host().queueExternalKey(is_down != 0 ? x2me::kKeyDown : x2me::kKeyUp,
+	                              j2me_keycode);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void x2me_pointer_event(int type, int x, int y)
@@ -651,6 +677,13 @@ int main(int argc, char** argv)
 	if (!options.suite_jar.empty()) {
 		title = "X2ME - " + fileName(options.suite_jar);
 	}
+#ifdef __EMSCRIPTEN__
+	const int web_size = x2meWebScreenHint();
+	if (web_size != 0) {
+		options.width = (web_size >> 16) & 0xFFFF;
+		options.height = web_size & 0xFFFF;
+	}
+#endif
 	if (!x2me::host().init(options.width, options.height, title)) {
 		return 1;
 	}

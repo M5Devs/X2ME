@@ -13,6 +13,10 @@
 
 #include <SDL.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/threading.h>
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -118,9 +122,7 @@ bool Host::init(int width, int height, const std::string& title)
 	}
 	if (renderer_ != nullptr) {
 		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
-#ifndef __EMSCRIPTEN__
 		SDL_RenderSetLogicalSize(renderer_, width, height);
-#endif
 		texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
 		                             SDL_TEXTUREACCESS_STREAMING, width, height);
 		if (texture_ == nullptr) {
@@ -159,11 +161,15 @@ bool Host::resize(int width, int height)
                 if (texture_ != nullptr) {
                         SDL_DestroyTexture(texture_);
                 }
-#ifndef __EMSCRIPTEN__
                 SDL_RenderSetLogicalSize(renderer_, width, height);
-#endif
                 texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
                                              SDL_TEXTUREACCESS_STREAMING, width, height);
+                if (texture_ != nullptr) {
+                        /* Resizing the window clears the canvas; blit the frame we
+                         * still hold so it never shows an empty screen. */
+                        SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4);
+                        drawTexture();
+                }
         }
         std::printf("[X2ME] screen %dx%d\n", width_, height_);
         return true;
@@ -307,23 +313,57 @@ void Host::present(const int32_t* pixels, int width, int height)
 		             width, height, width_, height_);
 		return;
 	}
+	/* Java draws into x2me.port.Screen's array; this is the present buffer.
+	 * Copying it in one shot means a half-painted frame is never visible. */
 	std::memcpy(framebuffer_.data(), pixels, static_cast<size_t>(width) * height * 4);
-	if (renderer_ != nullptr && texture_ != nullptr) {
-		if (SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4) != 0
-			|| SDL_RenderClear(renderer_) != 0
-			|| SDL_RenderCopy(renderer_, texture_, nullptr, nullptr) != 0) {
-			if (present_failures_++ == 0) {
-				std::fprintf(stderr, "[X2ME] present failed: %s\n", SDL_GetError());
-			}
-		}
-		SDL_RenderPresent(renderer_);
-	}
+	frame_dirty_ = true;
 #ifdef __EMSCRIPTEN__
 	if (frame_count_ == 0) {
 		std::printf("[X2ME] first frame presented\n");
 	}
-#endif
 	frame_count_++;
+	/* WebGL lives only on the browser's main thread. A game that repaints from
+	 * a Java Thread (1942 runs its whole loop in one) must not reach the
+	 * renderer from a worker, where glBindTexture has no context. */
+	if (!emscripten_is_main_runtime_thread()) {
+		return;
+	}
+#else
+	frame_count_++;
+#endif
+	flushPendingPresent();
+}
+
+void Host::flushPendingPresent()
+{
+	if (!frame_dirty_) {
+		return;
+	}
+	frame_dirty_ = false;
+	if (renderer_ == nullptr || texture_ == nullptr) {
+		return;
+	}
+	if (SDL_UpdateTexture(texture_, nullptr, framebuffer_.data(), width_ * 4) != 0) {
+		if (present_failures_++ == 0) {
+			std::fprintf(stderr, "[X2ME] present failed: %s\n", SDL_GetError());
+		}
+		return;
+	}
+	drawTexture();
+}
+
+void Host::drawTexture()
+{
+	/* No SDL_RenderClear: the streaming texture covers the whole target, so a
+	 * clear only opens a window in which the browser can composite an empty
+	 * (black) canvas.  Nothing else draws here, so the texture is the frame. */
+	if (SDL_RenderCopy(renderer_, texture_, nullptr, nullptr) != 0) {
+		if (present_failures_++ == 0) {
+			std::fprintf(stderr, "[X2ME] blit failed: %s\n", SDL_GetError());
+		}
+		return;
+	}
+	SDL_RenderPresent(renderer_);
 }
 
 uint64_t Host::ticks() const

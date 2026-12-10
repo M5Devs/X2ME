@@ -38,3 +38,5 @@ __pycache__/
 
 # Web build output
 /web/dist/
+# Local game jars for ?jar= testing (copyrighted, never committed)
+/web/jars/

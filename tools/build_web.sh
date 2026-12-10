@@ -27,5 +27,11 @@ for file in x2me.js x2me.wasm x2me.data; do
                 cp "$BUILD/$file" "$DIST/$file"
         fi
 done
+# Local game jars for ?jar= testing; web/jars/ is git-ignored so nothing
+# copyrighted is ever committed.
+if [ -d "$ROOT/web/jars" ]; then
+        mkdir -p "$DIST/jars"
+        cp "$ROOT"/web/jars/*.jar "$DIST/jars/" 2>/dev/null || true
+fi
 echo "[web] bundle ready: $DIST"
 ls -lh "$DIST"

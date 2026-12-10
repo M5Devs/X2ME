@@ -312,8 +312,8 @@ geometry.
 `Host::present()` copies the finished Java frame into one buffer and only then
 uploads it to the streaming texture, so a half-painted frame is never visible.
 It does not clear the renderer: the texture covers the whole target, and a
-`SDL_RenderClear` in between is exactly the black window Android composites as
-flicker. The page also pre-creates the WebGL context with
+clear between the two presents is a black frame the browser can composite,
+which reads as flicker. The page also pre-creates the WebGL context with
 `preserveDrawingBuffer: true`; without it the browser may discard the drawing
 buffer between two `SDL_RenderPresent` calls and show black.
 
@@ -329,6 +329,9 @@ JS, and can save a screenshot.
 ```bash
 python3 tools/web_probe.py 'http://127.0.0.1:12000/?jar=jars/2048.jar' \
     --wait 8 --expect 'suite: 2048' --screenshot /tmp/x2me.png
+# a tunnel whose name the sandbox DNS cannot resolve yet:
+python3 tools/web_probe.py 'https://<name>.trycloudflare.com/?jar=jars/2048.jar' \
+    --map '<name>.trycloudflare.com:104.16.230.132' --wait 10
 ```
 
 To try it on a phone, tunnel the local port:

@@ -40,7 +40,7 @@ def free_port():
 
 
 class Session:
-    def __init__(self, url, width, height):
+    def __init__(self, url, width, height, host_map=None):
         self.port = free_port()
         self.profile = tempfile.mkdtemp(prefix="x2me-web-probe-")
         self.proc = subprocess.Popen(
@@ -48,7 +48,10 @@ class Session:
              "--hide-scrollbars", "--mute-audio", "--use-angle=swiftshader",
              "--enable-unsafe-swiftshader", "--window-size=%d,%d" % (width, height),
              "--remote-debugging-port=%d" % self.port,
-             "--user-data-dir=%s" % self.profile, url],
+             "--user-data-dir=%s" % self.profile]
+            + (["--host-resolver-rules=" + ",".join("MAP %s %s" % (h, ip) for h, ip in host_map)]
+               if host_map else [])
+            + [url],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.ws = websocket.create_connection(self.target(), timeout=30)
         self.next_id = 0
@@ -119,10 +122,13 @@ def main():
     parser.add_argument("--expect", action="append", default=[], help="text that must appear in the console pane")
     parser.add_argument("--screenshot")
     parser.add_argument("--size", default="1000x900")
+    parser.add_argument("--map", action="append", default=[], metavar="HOST:IP",
+                        help="resolve HOST to IP (tunnels the sandbox DNS cannot see)")
     args = parser.parse_args()
 
     width, height = (int(part) for part in args.size.split("x"))
-    session = Session(args.url, width, height)
+    host_map = [tuple(item.split(":", 1)) for item in args.map]
+    session = Session(args.url, width, height, host_map)
     try:
         time.sleep(args.wait)
         for expr in args.js:
